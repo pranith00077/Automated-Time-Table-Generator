@@ -6,6 +6,7 @@ import { getTimetableSetupOptions } from '../../services/timetableSetup.js'
 import { subscribeToTimetableInputChanges } from '../../services/timetablePreviewInvalidation.js'
 import { TimetableDayRow } from '../../components/TimetableDayRow.js'
 import { buildTimetableColumns } from '../../utils/timetableColumns.js'
+import { getTimetableGenerationSeconds, getTimetableQualityDisplay } from '../../utils/timetableGenerationDisplay.js'
 import { formatTimetableSectionLabel } from '../../utils/timetableSectionLabel.js'
 import { useBranch } from '../../context/BranchContext.jsx'
 import '../../styles/timetable.css'
@@ -273,6 +274,9 @@ function TimetablePage() {
     }
   }
 
+  const qualityDisplay = getTimetableQualityDisplay(generation?.quality)
+  const generationSeconds = getTimetableGenerationSeconds(generation)
+
   return <main className="timetable-page">
     <div className="page-heading timetable-heading">
       <div>
@@ -356,6 +360,18 @@ function TimetablePage() {
         </div>
         {generation.errors.length > 0 && issueList(generation.errors, '')}
         {generationDiagnostics(generation.diagnostics)}
+        {qualityDisplay && <aside className="timetable-quality-panel" aria-label="ML-assisted quality estimate">
+          <div className="timetable-quality-score">
+            <span>ML-assisted quality estimate</span>
+            <strong>{qualityDisplay.score}<small> / 100</small></strong>
+          </div>
+          <div className="timetable-quality-breakdown">
+            <h3>Rule-based breakdown{qualityDisplay.ruleScore === null ? '' : ` · score ${qualityDisplay.ruleScore}/100`}</h3>
+            {qualityDisplay.breakdown.length > 0
+              ? <ul>{qualityDisplay.breakdown.map((item) => <li key={item.label}><span>{item.label}</span><strong>−{item.points.toFixed(1)} points</strong></li>)}</ul>
+              : <p>{qualityDisplay.breakdownAvailable ? 'No quality deductions.' : 'Breakdown unavailable.'}</p>}
+          </div>
+        </aside>}
         {(generation.status === 'OPTIMAL' || generation.status === 'FEASIBLE') && generation.entries.length > 0 && generation.input_fingerprint && <div className="timetable-save-actions">
           <button className="primary-button" type="button" onClick={saveCurrentTimetable} disabled={isSavingTimetable}>
             {isSavingTimetable ? 'Saving timetable…' : 'Save Timetable'}
@@ -381,7 +397,7 @@ function TimetablePage() {
             </tbody></table></div>
           })}
         </div>}
-        <p className="timetable-preview-note">{generation.scheduled_periods} teaching periods · solver {generation.solver_seconds.toFixed(2)}s · no database records saved</p>
+        <p className="timetable-preview-note">{generation.scheduled_periods} teaching periods · generation time {generationSeconds === null ? 'unavailable' : `${generationSeconds.toFixed(2)}s`} · no database records saved</p>
       </section>}
 
       <section className="timetable-card" aria-labelledby="section-subject-match-title">
