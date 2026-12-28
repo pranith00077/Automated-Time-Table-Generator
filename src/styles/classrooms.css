@@ -1,0 +1,72 @@
+.classrooms-page {
+  width: min(100%, 1440px);
+  max-width: none;
+  padding: 2.25rem clamp(1rem, 3vw, 2.5rem) 4rem;
+  text-align: left;
+}
+
+.classrooms-heading { align-items: center; gap: 1rem; }
+.classrooms-heading h1 { margin: 0.2rem 0 0.4rem; color: #0f172a; font-size: clamp(1.8rem, 3vw, 2.35rem); letter-spacing: -0.045em; }
+.classrooms-page .eyebrow { margin: 0; color: #2563eb; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.classrooms-page .page-subtitle, .classrooms-page .section-heading p { margin: 0; color: #64748b; font-size: 0.92rem; }
+.classrooms-page .section-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.75rem; margin-bottom: 1.15rem; }
+.classrooms-page .section-heading h2 { margin: 0 0 0.35rem; color: #0f172a; font-size: 1.2rem; font-weight: 700; letter-spacing: -0.02em; }
+.classrooms-page .setup-message { margin-bottom: 1rem; padding: 0.8rem 1rem; border: 1px solid; border-radius: 8px; font-size: 0.9rem; }
+.classrooms-page .setup-message.success { border-color: #a7f3d0; color: #065f46; background: #ecfdf5; }
+.classrooms-page .setup-message.error { border-color: #fecaca; color: #991b1b; background: #fef2f2; }
+.classrooms-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.8rem; margin-bottom: 1.2rem; }
+.classrooms-stat, .classrooms-card { border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; box-shadow: 0 4px 18px rgb(15 23 42 / 3%); }
+.classrooms-stat { display: grid; gap: 0.35rem; padding: 1rem 1.1rem; }
+.classrooms-stat span { color: #64748b; font-size: 0.8rem; font-weight: 600; }
+.classrooms-stat strong { color: #0f172a; font-size: 1.55rem; letter-spacing: -0.03em; }
+.classrooms-card { margin-top: 1.2rem; padding: clamp(1rem, 2vw, 1.5rem); }
+.classrooms-form { display: grid; grid-template-columns: repeat(3, minmax(140px, 1fr)); align-items: end; gap: 0.9rem; margin: 0; }
+.classrooms-form > label { display: grid; gap: 0.38rem; color: #334155; font-size: 0.85rem; font-weight: 600; }
+.classrooms-form input:not([type='checkbox']), .classrooms-form select { min-width: 0; width: 100%; min-height: 40px; padding: 0.55rem 0.7rem; border: 1px solid #cbd5e1; border-radius: 7px; color: #0f172a; background: #fff; font-size: 0.9rem; }
+.classrooms-form input:focus, .classrooms-form select:focus, .classrooms-filters input:focus, .classrooms-filters select:focus { border-color: #2563eb; outline: 3px solid rgb(37 99 235 / 12%); }
+.classrooms-active-toggle { display: flex !important; min-height: 40px; align-items: center; gap: 0.5rem !important; }
+.classrooms-active-toggle input { width: 16px; height: 16px; accent-color: #2563eb; }
+.classrooms-form .form-actions { display: flex; align-items: center; gap: 0.5rem; }
+.classrooms-form .primary-button, .classrooms-form .secondary-button { min-height: 40px; margin: 0; white-space: nowrap; }
+.classrooms-filters { display: flex; align-items: end; gap: 0.8rem; margin-bottom: 0.9rem; }
+.classrooms-filters label { display: grid; gap: 0.35rem; color: #475569; font-size: 0.8rem; font-weight: 600; }
+.classrooms-search { flex: 1; }
+.classrooms-filters input, .classrooms-filters select { min-width: 0; min-height: 40px; padding: 0.55rem 0.7rem; border: 1px solid #cbd5e1; border-radius: 7px; color: #0f172a; background: #fff; font-size: 0.9rem; }
+.classrooms-filters select { min-width: 150px; }
+.classrooms-table { min-width: 760px; }
+.classrooms-table th, .classrooms-table td { padding: 0.72rem 0.8rem; border-bottom: 1px solid #e9eef5; font-size: 0.86rem; vertical-align: middle; }
+.classrooms-table th { color: #475569; background: #f8fafc; font-size: 0.77rem; font-weight: 700; text-align: left; }
+.classrooms-table tbody tr:last-child td { border-bottom: 0; }
+.classrooms-page .status-pill, .room-type-pill { display: inline-flex; padding: 0.2rem 0.55rem; border-radius: 999px; color: #475569; background: #f1f5f9; font-size: 0.75rem; font-weight: 700; }
+.classrooms-page .status-pill.active { color: #047857; background: #d1fae5; }
+.room-type-pill { color: #1d4ed8; background: #eff6ff; }
+.classrooms-row-actions { display: flex; align-items: center; gap: 0.65rem; white-space: nowrap; }
+.classrooms-row-actions .text-button { padding: 0; border: 0; color: #1d4ed8; background: none; font-size: 0.82rem; font-weight: 600; }
+.classrooms-row-actions .text-button:hover { text-decoration: underline; }
+.classrooms-row-actions .danger { color: #b91c1c; }
+.classrooms-row-actions .text-button:disabled { cursor: wait; opacity: 0.55; }
+.classrooms-page .empty-cell { padding: 1.25rem !important; color: #64748b; text-align: center; }
+.assignment-filters { flex-wrap: wrap; }
+.assignment-filters > label { min-width: 145px; }
+.assignment-filters .classrooms-search { min-width: 210px; }
+.assignment-table { min-width: 1180px; }
+.assignment-table select { min-width: 185px; max-width: 245px; min-height: 38px; padding: 0.45rem 0.6rem; border: 1px solid #cbd5e1; border-radius: 7px; color: #0f172a; background: #fff; font-size: 0.82rem; }
+.assignment-table select:focus { border-color: #2563eb; outline: 3px solid rgb(37 99 235 / 12%); }
+.assignment-table .assignment-save { min-height: 34px; margin: 0; padding: 0.4rem 0.7rem; white-space: nowrap; }
+.assignment-table .assignment-save:disabled { cursor: default; opacity: 0.55; }
+.assignment-room-error { display: block; max-width: 235px; margin-top: 0.35rem; color: #b91c1c; line-height: 1.35; }
+
+@media (max-width: 1000px) { .classrooms-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) {
+  .classrooms-page { padding-top: 1.5rem; }
+  .classrooms-heading { align-items: flex-start; flex-direction: column; }
+  .classrooms-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .classrooms-filters { align-items: stretch; flex-direction: column; }
+  .classrooms-filters select { width: 100%; }
+  .assignment-filters > label, .assignment-filters .classrooms-search { min-width: 0; }
+}
+@media (max-width: 480px) {
+  .classrooms-form { grid-template-columns: 1fr; }
+  .classrooms-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem; }
+  .classrooms-stat { padding: 0.8rem; }
+}

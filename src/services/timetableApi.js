@@ -1,0 +1,117 @@
+import { supabase } from './supabase.js'
+
+const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '')
+
+export async function validateTimetable(branchId, sectionIds) {
+  const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+  if (sessionError) throw new Error(sessionError.message)
+  if (!session?.access_token) throw new Error('Sign in as an administrator before validating timetable data.')
+
+  const response = await fetch(`${apiBaseUrl}/api/timetable/validate`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ branch_id: branchId, section_ids: sectionIds }),
+  })
+
+  let result
+  try {
+    result = await response.json()
+  } catch {
+    throw new Error(`Timetable API returned an unreadable response (HTTP ${response.status}).`)
+  }
+  if (!response.ok) {
+    const detail = typeof result.detail === 'string' ? result.detail : `Request failed (HTTP ${response.status}).`
+    throw new Error(detail)
+  }
+  return result
+}
+
+export async function generateTimetablePreview(branchId, academicYearId, sectionIds) {
+  const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+  if (sessionError) throw new Error(sessionError.message)
+  if (!session?.access_token) throw new Error('Sign in as an administrator before generating a timetable preview.')
+
+  const response = await fetch(`${apiBaseUrl}/api/timetable/generate-preview`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ branch_id: branchId, academic_year_id: academicYearId, section_ids: sectionIds }),
+  })
+
+  let result
+  try {
+    result = await response.json()
+  } catch {
+    throw new Error(`Timetable API returned an unreadable response (HTTP ${response.status}).`)
+  }
+  if (!response.ok) {
+    const detail = typeof result.detail === 'string' ? result.detail : `Request failed (HTTP ${response.status}).`
+    throw new Error(detail)
+  }
+  return result
+}
+
+async function savedTimetableRequest(path, options = {}) {
+  const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+  if (sessionError) throw new Error(sessionError.message)
+  if (!session?.access_token) throw new Error('Sign in as an administrator to access saved timetables.')
+
+  const response = await fetch(`${apiBaseUrl}${path}`, {
+    method: options.method ?? 'GET',
+    headers: {
+      Authorization: `Bearer ${session.access_token}`,
+      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+    },
+    ...(options.body ? { body: JSON.stringify(options.body) } : {}),
+  })
+  let result
+  try {
+    result = await response.json()
+  } catch {
+    throw new Error(`Timetable API returned an unreadable response (HTTP ${response.status}).`)
+  }
+  if (!response.ok) {
+    const detail = typeof result.detail === 'string' ? result.detail : `Request failed (HTTP ${response.status}).`
+    const error = new Error(detail)
+    error.status = response.status
+    throw error
+  }
+  return result
+}
+
+export function saveTimetable(payload) {
+  return savedTimetableRequest('/api/timetable/save', { method: 'POST', body: payload })
+}
+
+export function getSavedTimetables(branchId) {
+  return savedTimetableRequest(`/api/timetable/saved?branch_id=${encodeURIComponent(branchId)}`)
+}
+
+export function getFacultyTimetableOptions(branchId) {
+  return savedTimetableRequest(`/api/timetable/faculty?branch_id=${encodeURIComponent(branchId)}`)
+}
+
+export function getFacultyTimetable(branchId, academicYearId, facultyId) {
+  const params = new URLSearchParams({ branch_id: branchId, academic_year_id: academicYearId, faculty_id: facultyId })
+  return savedTimetableRequest(`/api/timetable/faculty?${params}`)
+}
+
+export function getSavedTimetable(runId, branchId) {
+  return savedTimetableRequest(`/api/timetable/saved/${encodeURIComponent(runId)}?branch_id=${encodeURIComponent(branchId)}`)
+}
+
+export function getSavedTimetableEditOptions(runId, branchId) {
+  return savedTimetableRequest(`/api/timetable/saved/${encodeURIComponent(runId)}/edit-options?branch_id=${encodeURIComponent(branchId)}`)
+}
+
+export function updateSavedTimetable(runId, branchId, payload) {
+  return savedTimetableRequest(`/api/timetable/saved/${encodeURIComponent(runId)}`, {
+    method: 'PUT',
+    body: { ...payload, branch_id: branchId },
+  })
+}

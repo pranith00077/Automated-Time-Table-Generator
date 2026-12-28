@@ -1,0 +1,441 @@
+.academic-page {
+  width: min(100%, 1440px);
+  max-width: none;
+  padding: 2.25rem clamp(1rem, 3vw, 2.5rem) 4rem;
+  text-align: left;
+}
+
+.page-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: 1.5rem;
+}
+
+.page-heading h1 {
+  margin: 0.2rem 0 0.4rem;
+  color: #0f172a;
+  font-size: clamp(1.8rem, 3vw, 2.35rem);
+  letter-spacing: -0.045em;
+}
+
+.page-subtitle,
+.section-heading p {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.92rem;
+}
+
+.setup-card {
+  margin-top: 1.25rem;
+  padding: clamp(1rem, 2vw, 1.5rem);
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 4px 18px rgb(15 23 42 / 3%);
+}
+
+.section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1.15rem;
+}
+
+.section-heading h2 {
+  margin: 0 0 0.35rem;
+  color: #0f172a;
+  font-size: 1.2rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.setup-form {
+  display: grid;
+  align-items: end;
+  gap: 0.9rem;
+  margin-bottom: 1.25rem;
+}
+
+.setup-form > label {
+  display: grid;
+  gap: 0.38rem;
+  color: #334155;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.setup-form input:not([type='checkbox']),
+.setup-form select {
+  min-width: 0;
+  width: 100%;
+  min-height: 40px;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  color: #0f172a;
+  background: #fff;
+  font-size: 0.9rem;
+}
+
+.setup-form input:focus,
+.setup-form select:focus {
+  border-color: #2563eb;
+  outline: 3px solid rgb(37 99 235 / 12%);
+}
+
+.year-form {
+  grid-template-columns: repeat(4, minmax(130px, 1fr)) auto;
+}
+
+.branch-form {
+  grid-template-columns: minmax(120px, 0.7fr) minmax(220px, 1.6fr) auto;
+}
+
+.section-form {
+  grid-template-columns: repeat(3, minmax(130px, 1fr));
+}
+
+.form-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.setup-form .primary-button,
+.setup-form .secondary-button {
+  min-height: 40px;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.setup-form .primary-button {
+  padding-inline: 0.9rem;
+}
+
+.setup-form .checkbox-label {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 0.55rem;
+  white-space: nowrap;
+}
+
+.setup-form input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: #2563eb;
+}
+
+.table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.table-wrap th,
+.table-wrap td {
+  padding: 0.72rem 0.8rem;
+  border-bottom: 1px solid #e9eef5;
+  font-size: 0.88rem;
+}
+
+.table-wrap th {
+  color: #475569;
+  background: #f8fafc;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.025em;
+}
+
+.table-wrap tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.empty-cell {
+  padding-block: 1.25rem !important;
+  color: #64748b;
+  text-align: center;
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.text-button {
+  padding: 0;
+  border: 0;
+  color: #1d4ed8;
+  background: none;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.text-button:hover {
+  text-decoration: underline;
+}
+
+.text-button.danger {
+  color: #b91c1c;
+}
+
+.text-button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.status-pill {
+  display: inline-flex;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  color: #475569;
+  background: #f1f5f9;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.status-pill.active {
+  color: #047857;
+  background: #d1fae5;
+}
+
+.setup-message {
+  margin-bottom: 1rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid;
+  border-radius: 8px;
+  font-size: 0.9rem;
+}
+
+.setup-message.success {
+  border-color: #a7f3d0;
+  color: #065f46;
+  background: #ecfdf5;
+}
+
+.setup-message.error {
+  border-color: #fecaca;
+  color: #991b1b;
+  background: #fef2f2;
+}
+
+.schema-note {
+  display: grid;
+  gap: 0.45rem;
+  margin-bottom: 1rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid #fde68a;
+  border-radius: 7px;
+  color: #78350f;
+  background: #fffbeb;
+  font-size: 0.82rem;
+}
+
+.schema-note code {
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.inline-warning {
+  color: #92400e;
+  font-size: 0.82rem;
+}
+
+.schedule-form {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+.day-picker {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.day-picker legend {
+  margin-bottom: 0.5rem;
+  color: #334155;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.day-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.day-option {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid #dbe3ee;
+  border-radius: 7px;
+  color: #334155;
+  background: #fff;
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+
+.schedule-help,
+.schedule-table-wrap,
+.schedule-saved-status,
+.schedule-footer {
+  grid-column: 1 / -1;
+}
+
+.schedule-help {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.83rem;
+}
+
+.period-count {
+  width: min(100%, 260px);
+}
+
+.schedule-saved-status {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  color: #991b1b;
+  background: #fff7f7;
+  font-size: 0.82rem;
+}
+
+.schedule-saved-status.has-slots {
+  border-color: #bfdbfe;
+  color: #1e40af;
+  background: #eff6ff;
+}
+
+.schedule-saved-status span {
+  color: #475569;
+}
+
+.schedule-table-wrap {
+  min-width: 0;
+}
+
+.schedule-table-wrap .period-table {
+  min-width: 0;
+  table-layout: fixed;
+  white-space: normal;
+}
+
+.schedule-table-wrap .period-table th:nth-child(1),
+.schedule-table-wrap .period-table td:nth-child(1) {
+  width: 12%;
+}
+
+.schedule-table-wrap .period-table th:nth-child(2),
+.schedule-table-wrap .period-table td:nth-child(2),
+.schedule-table-wrap .period-table th:nth-child(3),
+.schedule-table-wrap .period-table td:nth-child(3) {
+  width: 36%;
+}
+
+.schedule-table-wrap .period-table th:nth-child(4),
+.schedule-table-wrap .period-table td:nth-child(4) {
+  width: 16%;
+  text-align: center;
+}
+
+.time-picker {
+  display: grid;
+  width: min(100%, 232px);
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.time-picker select {
+  min-width: 0;
+  min-height: 38px;
+  padding: 0.35rem 0.3rem;
+  font-size: 0.82rem;
+}
+
+.time-picker-colon {
+  color: #475569;
+  font-weight: 700;
+}
+
+.period-table input[type='checkbox'] {
+  display: block;
+  margin: auto;
+}
+
+.schedule-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  color: #64748b;
+  font-size: 0.82rem;
+}
+
+@media (max-width: 860px) {
+  .year-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .branch-form,
+  .section-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .academic-page {
+    padding-top: 1.5rem;
+  }
+
+  .year-form,
+  .branch-form,
+  .section-form,
+  .schedule-form {
+    grid-template-columns: 1fr;
+  }
+
+  .setup-form .form-actions {
+    flex-wrap: wrap;
+  }
+
+}
+
+@media (max-width: 860px) {
+  .schedule-table-wrap .period-table {
+    min-width: 660px;
+  }
+}
+
+@media (max-width: 560px) {
+  .schedule-table-wrap .period-table {
+    min-width: 660px;
+  }
+
+  .schedule-footer {
+    align-items: flex-end;
+    flex-direction: row;
+  }
+}

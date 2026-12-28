@@ -1,0 +1,33 @@
+.faculty-timetable-page { max-width: 1320px; }
+.faculty-timetable-heading { display:flex; align-items:flex-end; justify-content:space-between; gap:1rem; margin-bottom:1.5rem; }
+.faculty-timetable-heading h1 { margin:.25rem 0; color:#0f172a; }
+.faculty-timetable-heading .page-subtitle { margin:.25rem 0 0; color:#64748b; }
+.faculty-timetable-controls { display:grid; grid-template-columns:repeat(2,minmax(220px,320px)); gap:1rem; padding:1rem; border:1px solid #e2e8f0; border-radius:12px; background:#fff; }
+.faculty-timetable-controls label { display:grid; gap:.45rem; color:#334155; font-size:.9rem; font-weight:650; }
+.faculty-timetable-controls select { min-height:42px; padding:.55rem .7rem; border:1px solid #cbd5e1; border-radius:7px; background:#fff; color:#0f172a; font:inherit; }
+.faculty-timetable-summary { display:flex; flex-wrap:wrap; gap:.75rem 1.5rem; align-items:center; margin:1.25rem 0 .75rem; color:#475569; }
+.faculty-timetable-summary strong { color:#0f172a; font-size:1.05rem; }
+.faculty-timetable-scroll { overflow:auto; border:1px solid #cbd5e1; border-radius:10px; background:white; }
+.faculty-timetable-grid { width:100%; min-width:850px; border-collapse:collapse; table-layout:fixed; }
+.faculty-timetable-grid th,.faculty-timetable-grid td { border:1px solid #cbd5e1; padding:.55rem; text-align:center; vertical-align:middle; }
+.faculty-timetable-grid thead th { background:#f1f5f9; color:#1e293b; font-size:.85rem; }
+.faculty-timetable-grid thead th small,.faculty-timetable-grid td small { display:block; margin-top:.3rem; color:#64748b; font-size:.72rem; font-weight:500; }
+.faculty-timetable-grid tbody th { width:95px; background:#f8fafc; color:#334155; }
+.faculty-timetable-grid td { height:96px; font-size:.78rem; }
+.faculty-timetable-grid td strong,.faculty-timetable-grid td span { display:block; overflow-wrap:anywhere; }
+.faculty-timetable-grid .class-cell { background:#eff6ff; }
+.faculty-timetable-grid .class-cell strong { margin-bottom:.35rem; color:#1e3a8a; font-size:.83rem; }
+.faculty-timetable-grid .class-cell span { margin-top:.22rem; color:#334155; }
+.faculty-timetable-grid .free-cell { background:#fff; color:#94a3b8; font-style:italic; }
+.faculty-timetable-grid .break-cell,.faculty-timetable-grid .break-heading { background:#e2e8f0; color:#475569; }
+.faculty-timetable-grid .conflict-cell { outline:3px solid #dc2626; outline-offset:-3px; background:#fee2e2; }
+.faculty-timetable-grid .conflict-cell strong { color:#991b1b; }
+.duration-label { font-weight:700; }
+.faculty-conflicts { margin:1rem 0; padding:1rem 1.2rem; border:1px solid #fca5a5; border-radius:9px; color:#7f1d1d; background:#fef2f2; }
+.faculty-conflicts h2 { margin:0 0 .5rem; font-size:1rem; }
+.faculty-conflicts ul { margin:.3rem 0 0; padding-left:1.3rem; }
+.faculty-conflicts li { margin:.35rem 0; }
+.faculty-timetable-message { margin:1rem 0; padding:1rem; border-radius:8px; color:#475569; background:#f1f5f9; }
+.faculty-timetable-message.error { color:#991b1b; background:#fee2e2; }
+.run-selection-note { color:#64748b; font-size:.82rem; }
+@media (max-width:700px) { .faculty-timetable-page { padding:1.25rem; } .faculty-timetable-heading { align-items:flex-start; flex-direction:column; } .faculty-timetable-controls { grid-template-columns:1fr; } }
