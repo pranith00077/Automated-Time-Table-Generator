@@ -1,10 +1,11 @@
 import unittest
+from time import monotonic, sleep
 from unittest.mock import patch
 from uuid import UUID
 
 from fastapi import HTTPException
 from app.schemas.timetable import CandidatePlacementDiagnostic, SaveTimetableRequest, SessionBlockDiagnostic, TimetableEditEntry, UpdateSavedTimetableRequest, ValidationIssue
-from app.services.timetable_generation import _session_pair_analysis, generate_timetable_preview
+from app.services.timetable_generation import _add_no_good_cut, _candidate_signature, _session_pair_analysis, _validate_generated_entries, generate_timetable_preview
 from app.services.timetable_persistence import get_saved_timetable, get_saved_timetable_edit_options, list_saved_timetables, save_timetable_run, update_saved_timetable_run
 from app.services.timetable_validation import validate_timetable_inputs
 
@@ -803,6 +804,130 @@ class TimetableGenerationTests(unittest.TestCase):
         self.assertEqual(lab.classroom_id, UUID(LAB_ROOM_ID))
         self.assertEqual(theory.classroom_id, UUID(CLASSROOM_ID))
 
+    def test_generation_ranks_up_to_eight_distinct_independently_validated_candidates(self):
+        from app.services.timetable_quality import rank_timetable_candidates as rank_impl
+
+        client = _fixture_client()
+        client.tables["class_sections"][0]["fixed_classroom_id"] = CLASSROOM_ID
+        client.tables["faculty"][0]["max_weekly_periods"] = 5
+        client.tables["subjects"][1]["periods_per_week"] = 4
+        client.tables["subjects"][1]["consecutive_periods"] = 2
+        client.tables["faculty_availability"] = [
+            {"faculty_id": FACULTY_ID, "day_of_week": 1, "period_number": period, "is_available": True}
+            for period in range(1, 8)
+        ]
+        client.tables["time_slots"] = [
+            {"id": f"a1000000-0000-4000-8000-00000000000{period}", "day_of_week": 1,
+             "slot_order": period, "period_number": period, "start_time": f"{8 + period:02d}:00",
+             "end_time": f"{9 + period:02d}:00", "is_break": False, "is_enabled": True, "is_demo": False}
+            for period in range(1, 8)
+        ]
+        independently_checked = []
+        candidates_received_by_ranker = []
+
+        def validate_spy(entries, *args):
+            errors = _validate_generated_entries(entries, *args)
+            independently_checked.append((entries, errors))
+            return errors
+
+        def rank_spy(candidates, *args, **kwargs):
+            candidates_received_by_ranker.extend(candidates)
+            return rank_impl(candidates, *args, **kwargs)
+
+        with patch("app.services.timetable_generation._validate_generated_entries", side_effect=validate_spy), \
+                patch("app.services.timetable_quality.rank_timetable_candidates", side_effect=rank_spy):
+            result = generate_timetable_preview(client, UUID(YEAR_ID), [UUID(SECTION_ID)])
+
+        signatures = [tuple(sorted((str(entry.subject_id), entry.day_of_week, entry.period_number, entry.period_count) for entry in candidate)) for candidate in candidates_received_by_ranker]
+        self.assertEqual(len(candidates_received_by_ranker), 8)
+        self.assertEqual(len(set(signatures)), 8)
+        self.assertEqual(len(independently_checked), 8)
+        self.assertTrue(all(not errors for _, errors in independently_checked))
+        self.assertEqual(result.quality.validated_candidate_count, 8)
+        self.assertIn("synthetic labels", result.quality.training_note)
+        self.assertLessEqual(result.solver_seconds, 20.0)
+        self.assertGreaterEqual(result.quality.score, 0)
+        self.assertLessEqual(result.quality.score, 100)
+
+    def test_generation_preserves_optimal_solver_status(self):
+        client = _fixture_client()
+        client.tables["class_sections"][0]["fixed_classroom_id"] = CLASSROOM_ID
+
+        result = generate_timetable_preview(client, UUID(YEAR_ID), [UUID(SECTION_ID)])
+
+        self.assertEqual(result.status, "OPTIMAL")
+
+    def test_generation_elapsed_time_includes_validation_and_ranking(self):
+        from app.services.timetable_quality import rank_timetable_candidates as rank_impl
+
+        client = _fixture_client()
+        client.tables["class_sections"][0]["fixed_classroom_id"] = CLASSROOM_ID
+        observed_deadlines = []
+        observed_remaining = []
+
+        def slow_validation(*args):
+            sleep(0.02)
+            return validate_timetable_inputs(*args)
+
+        def slow_rank(candidates, sections, slots, deadline=None):
+            observed_deadlines.append(deadline)
+            observed_remaining.append(deadline - monotonic())
+            sleep(0.03)
+            return rank_impl(candidates, sections, slots, deadline=deadline)
+
+        with patch("app.services.timetable_generation.validate_timetable_inputs", side_effect=slow_validation) as validation_spy, \
+                patch("app.services.timetable_quality.rank_timetable_candidates", side_effect=slow_rank):
+            result = generate_timetable_preview(client, UUID(YEAR_ID), [UUID(SECTION_ID)])
+
+        validation_spy.assert_called_once()
+        self.assertEqual(len(observed_deadlines), 1)
+        self.assertIsNotNone(observed_deadlines[0])
+        self.assertLess(observed_remaining[0], 20.0)
+        self.assertGreaterEqual(result.generation_seconds, 0.05)
+
+    def test_no_good_cut_excludes_only_the_exact_selected_combination(self):
+        from ortools.sat.python import cp_model
+
+        feasible_combinations = ((True, False), (False, True), (False, False))
+        for left_value, right_value in feasible_combinations:
+            model = cp_model.CpModel()
+            left_first = model.NewBoolVar("left_first")
+            left_second = model.NewBoolVar("left_second")
+            right_first = model.NewBoolVar("right_first")
+            right_second = model.NewBoolVar("right_second")
+            model.Add(left_first + left_second == 1)
+            model.Add(right_first + right_second == 1)
+            _add_no_good_cut(model, [left_first, right_first])
+            model.Add(left_first == int(left_value))
+            model.Add(right_first == int(right_value))
+
+            solver = cp_model.CpSolver()
+            self.assertIn(solver.Solve(model), (cp_model.OPTIMAL, cp_model.FEASIBLE))
+
+        model = cp_model.CpModel()
+        left_first = model.NewBoolVar("left_first")
+        left_second = model.NewBoolVar("left_second")
+        right_first = model.NewBoolVar("right_first")
+        right_second = model.NewBoolVar("right_second")
+        model.Add(left_first + left_second == 1)
+        model.Add(right_first + right_second == 1)
+        _add_no_good_cut(model, [left_first, right_first])
+        model.Add(left_first == 1)
+        model.Add(right_first == 1)
+        self.assertEqual(cp_model.CpSolver().Solve(model), cp_model.INFEASIBLE)
+
+    def test_candidates_differing_only_by_faculty_or_room_have_distinct_signatures(self):
+        client = _fixture_client()
+        client.tables["class_sections"][0]["fixed_classroom_id"] = CLASSROOM_ID
+        result = generate_timetable_preview(client, UUID(YEAR_ID), [UUID(SECTION_ID)])
+        entry = next(row for row in result.entries if row.subject_id is not None)
+
+        faculty_variant = [entry.model_copy(update={"faculty_id": UUID(SECOND_FACULTY_ID)})]
+        room_variant = [entry.model_copy(update={"classroom_id": UUID(ALT_ROOM_ID)})]
+
+        self.assertNotEqual(_candidate_signature([entry]), _candidate_signature(faculty_variant))
+        self.assertNotEqual(_candidate_signature([entry]), _candidate_signature(room_variant))
+
     def test_subject_override_replaces_section_default(self):
         client = _fixture_client()
         client.tables["class_sections"][0]["fixed_classroom_id"] = CLASSROOM_ID
@@ -993,6 +1118,7 @@ class TimetableGenerationTests(unittest.TestCase):
             blocked = generate_timetable_preview(client, UUID(YEAR_ID), [UUID(SECTION_ID)])
 
         blocked_session = next(row for row in blocked.diagnostics.session_blocks if row.subject_id == UUID(subject_21))
+        self.assertEqual(blocked.status, "INFEASIBLE")
         self.assertEqual(blocked_session.candidate_placement_count, 1)
         self.assertEqual(blocked_session.candidate_count_after_saved_conflicts, 0)
         self.assertTrue(any(saved_run_id in reason and "faculty" in reason for reason in blocked_session.saved_cross_branch_conflicts))

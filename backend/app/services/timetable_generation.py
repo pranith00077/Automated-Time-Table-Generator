@@ -555,6 +555,80 @@ def _validate_generated_entries(
     return issues
 
 
+def _entries_for_solution(
+    solver: cp_model.CpSolver,
+    variables: list[Any],
+    placement_by_var: dict[int, _Placement],
+    fixed_activity_rows: list[tuple[dict[str, Any], dict[str, Any]]],
+    sections_by_id: dict[str, dict[str, Any]],
+    teaching_slots: dict[tuple[int, int], dict[str, Any]],
+) -> tuple[list[GeneratedTimetableEntry], list[Any]]:
+    generated: list[GeneratedTimetableEntry] = []
+    selected_variables = []
+    for variable in variables:
+        if not solver.BooleanValue(variable):
+            continue
+        selected_variables.append(variable)
+        placement = placement_by_var[variable.Index()]
+        first_key, last_key = placement.slots[0], placement.slots[-1]
+        first_slot, last_slot = teaching_slots[first_key], teaching_slots[last_key]
+        generated.append(GeneratedTimetableEntry(
+            section_id=UUID(str(placement.section["id"])),
+            section_name=str(placement.section.get("section_name") or ""),
+            subject_id=UUID(str(placement.subject["id"])),
+            subject_code=str(placement.subject.get("subject_code") or ""),
+            subject_name=str(placement.subject.get("subject_name") or ""),
+            subject_type=str(placement.subject.get("subject_type")).lower(),
+            activity_type=str(placement.subject.get("activity_type") or "normal").lower(),
+            faculty_id=UUID(str(placement.faculty["id"])) if placement.faculty else None,
+            faculty_name=str(placement.faculty.get("full_name") or "") if placement.faculty else None,
+            classroom_id=UUID(str(placement.room["id"])) if placement.room else None,
+            room_code=str(placement.room.get("room_code") or "") if placement.room else None,
+            room_name=str(placement.room.get("room_name") or "") if placement.room else None,
+            day_of_week=first_key[0],
+            period_number=first_key[1],
+            period_count=len(placement.slots),
+            start_time=_clock(first_slot.get("start_time")),
+            end_time=_clock(last_slot.get("end_time")),
+        ))
+    for activity, slot in fixed_activity_rows:
+        activity_type = str(activity.get("activity_type") or "").lower()
+        generated.append(GeneratedTimetableEntry(
+            section_id=UUID(str(activity["section_id"])),
+            section_name=str(sections_by_id[str(activity["section_id"])].get("section_name") or ""),
+            section_activity_assignment_id=UUID(str(activity["id"])),
+            subject_name={"library": "Library", "no_class": "No Class", "seminar": "Seminar"}.get(activity_type, "Section activity"),
+            activity_type=activity_type,
+            day_of_week=_as_int(slot.get("day_of_week")),
+            period_number=_as_int(slot.get("period_number")),
+            period_count=1,
+            start_time=_clock(slot.get("start_time")),
+            end_time=_clock(slot.get("end_time")),
+        ))
+    generated.sort(key=lambda row: (row.section_name, row.day_of_week, row.period_number, row.subject_code))
+    return generated, selected_variables
+
+
+def _candidate_signature(entries: list[GeneratedTimetableEntry]) -> tuple[tuple[Any, ...], ...]:
+    return tuple(sorted((
+        str(entry.section_id),
+        str(entry.section_activity_assignment_id or ""),
+        str(entry.subject_id or ""),
+        entry.activity_type,
+        entry.day_of_week,
+        entry.period_number,
+        entry.period_count,
+        str(entry.faculty_id or ""),
+        str(entry.classroom_id or ""),
+    ) for entry in entries))
+
+
+def _add_no_good_cut(model: cp_model.CpModel, selected_variables: list[Any]) -> None:
+    """Exclude exactly the currently selected placement combination."""
+    if selected_variables:
+        model.Add(sum(selected_variables) <= len(selected_variables) - 1)
+
+
 def generate_timetable_preview(
     client: Client,
     academic_year_id: UUID,
@@ -562,6 +636,8 @@ def generate_timetable_preview(
     branch_id: UUID | None = None,
 ) -> TimetableGenerationResponse:
     """Solve a weekly schedule without persisting any run or entry records."""
+    generation_started = monotonic()
+    generation_deadline = generation_started + 20.0
     readiness = validate_timetable_inputs(client, section_ids, branch_id)
     if not readiness.ready:
         return TimetableGenerationResponse(
@@ -571,6 +647,7 @@ def generate_timetable_preview(
             sections=len(section_ids),
             scheduled_periods=0,
             solver_seconds=0,
+            generation_seconds=monotonic() - generation_started,
         )
 
     effective_branch_id = branch_id
@@ -765,6 +842,7 @@ def generate_timetable_preview(
             message="No valid placement exists for one or more required subject sessions. " + " ".join(no_candidate_messages),
             diagnostics=diagnostics,
             sections=len(data["sections"]), scheduled_periods=0, solver_seconds=0,
+            generation_seconds=monotonic() - generation_started,
         )
 
     model.AddAssumptions([*constraint_groups.values(), *session_assumptions.values()])
@@ -782,122 +860,146 @@ def generate_timetable_preview(
             model.Add(sum(load_terms) <= maximum).OnlyEnforceIf(constraint_groups["faculty_workload"])
 
     solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = 20.0
     solver.parameters.num_search_workers = 8
-    started = monotonic()
-    status = solver.Solve(model)
-    elapsed = monotonic() - started
-    status_name = solver.StatusName(status)
-    if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        explanation = (
-            "The selected weekly requirements cannot fit without faculty, room, or section conflicts."
-            if status == cp_model.INFEASIBLE
-            else "CP-SAT could not find a solution within the preview time limit. Try fewer sections or review the scheduling inputs."
+    solver_elapsed = 0.0
+    valid_candidates: list[list[GeneratedTimetableEntry]] = []
+    candidate_statuses: list[str] = []
+    valid_candidate_signatures: set[tuple[tuple[Any, ...], ...]] = set()
+    validation_failures: list[ValidationIssue] = []
+    last_status: int | None = None
+    while len(valid_candidates) < 8:
+        remaining = generation_deadline - monotonic()
+        if remaining <= 0:
+            break
+        solver.parameters.max_time_in_seconds = remaining
+        solver_call_started = monotonic()
+        status = solver.Solve(model)
+        solver_elapsed += monotonic() - solver_call_started
+        last_status = status
+        if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            break
+        generated, selected_variables = _entries_for_solution(
+            solver, variables, placement_by_var, fixed_activity_rows,
+            sections_by_id, teaching_slots,
         )
-        if status == cp_model.INFEASIBLE:
-            assumption_indices = set(solver.SufficientAssumptionsForInfeasibility())
-            category_labels = {
-                "section_conflicts": "Section overlap constraints",
-                "faculty_conflicts": "Faculty overlap constraints",
-                "classroom_conflicts": "Classroom overlap constraints",
-                "faculty_workload": "Faculty weekly workload limits",
-            }
-            core_session_keys = [
-                key for key, literal in session_assumptions.items()
-                if literal.Index() in assumption_indices
-            ]
-            diagnostics.conflicting_session_blocks = [
-                next(report for report in diagnostics.session_blocks
-                     if (str(report.section_id), str(report.subject_id), report.block_index - 1) == key)
-                for key in core_session_keys
-            ]
-            diagnostics.session_pair_conflicts = _session_pair_analysis(diagnostics.conflicting_session_blocks)
-            diagnostics.solver_conflict_categories = (["Required weekly sessions"] if core_session_keys else []) + [
-                category_labels[name]
-                for name, literal in constraint_groups.items()
-                if literal.Index() in assumption_indices
-            ]
-            if diagnostics.solver_conflict_categories:
-                diagnostics.notes.append("CP-SAT returned these groups in a sufficient infeasibility assumption core. The core identifies a conflicting set of constraint groups, not a unique root cause.")
-                explanation = "No valid timetable fits the current inputs. Conflicting constraints: " + ", ".join(diagnostics.solver_conflict_categories) + "."
-                if diagnostics.conflicting_session_blocks:
-                    block_labels = [
-                        f"{block.section_name} / {block.subject_code} block {block.block_index} ({block.required_period_count} period(s))"
-                        for block in diagnostics.conflicting_session_blocks
-                    ]
-                    explanation += " Required session blocks in the conflict core: " + "; ".join(block_labels) + "."
-            else:
-                diagnostics.notes.append("CP-SAT proved infeasibility but did not return a usable assumption core; the solver-level cause is not isolated.")
-                explanation = "No valid timetable fits the current inputs. CP-SAT proved the constraints infeasible, but could not isolate a smaller conflict set. Review the listed subject placements, faculty availability, rooms, and weekly limits."
-        return TimetableGenerationResponse(status="INFEASIBLE" if status == cp_model.INFEASIBLE else "UNKNOWN", message=explanation, diagnostics=diagnostics, sections=len(data["sections"]), scheduled_periods=0, solver_seconds=elapsed)
+        candidate_errors = _validate_generated_entries(
+            generated, data, sections_by_id, selected_subjects, teaching_slots,
+        )
+        if candidate_errors:
+            validation_failures = candidate_errors
+        else:
+            signature = _candidate_signature(generated)
+            if signature not in valid_candidate_signatures:
+                valid_candidate_signatures.add(signature)
+                valid_candidates.append(generated)
+                candidate_statuses.append(solver.StatusName(status))
+        if not selected_variables:
+            break
+        if monotonic() >= generation_deadline:
+            break
+        _add_no_good_cut(model, selected_variables)
 
-    generated: list[GeneratedTimetableEntry] = []
-    for variable in variables:
-        if not solver.BooleanValue(variable):
-            continue
-        placement = placement_by_var[variable.Index()]
-        first_key, last_key = placement.slots[0], placement.slots[-1]
-        first_slot, last_slot = teaching_slots[first_key], teaching_slots[last_key]
-        generated.append(GeneratedTimetableEntry(
-            section_id=UUID(str(placement.section["id"])),
-            section_name=str(placement.section.get("section_name") or ""),
-            subject_id=UUID(str(placement.subject["id"])),
-            subject_code=str(placement.subject.get("subject_code") or ""),
-            subject_name=str(placement.subject.get("subject_name") or ""),
-            subject_type=str(placement.subject.get("subject_type")).lower(),
-            activity_type=str(placement.subject.get("activity_type") or "normal").lower(),
-            faculty_id=UUID(str(placement.faculty["id"])) if placement.faculty else None,
-            faculty_name=str(placement.faculty.get("full_name") or "") if placement.faculty else None,
-            classroom_id=UUID(str(placement.room["id"])) if placement.room else None,
-            room_code=str(placement.room.get("room_code") or "") if placement.room else None,
-            room_name=str(placement.room.get("room_name") or "") if placement.room else None,
-            day_of_week=first_key[0],
-            period_number=first_key[1],
-            period_count=len(placement.slots),
-            start_time=_clock(first_slot.get("start_time")),
-            end_time=_clock(last_slot.get("end_time")),
-        ))
-    for activity, slot in fixed_activity_rows:
-        activity_type = str(activity.get("activity_type") or "").lower()
-        generated.append(GeneratedTimetableEntry(
-            section_id=UUID(str(activity["section_id"])),
-            section_name=str(sections_by_id[str(activity["section_id"])].get("section_name") or ""),
-            section_activity_assignment_id=UUID(str(activity["id"])),
-            subject_name={"library": "Library", "no_class": "No Class", "seminar": "Seminar"}.get(activity_type, "Section activity"),
-            activity_type=activity_type,
-            day_of_week=_as_int(slot.get("day_of_week")),
-            period_number=_as_int(slot.get("period_number")),
-            period_count=1,
-            start_time=_clock(slot.get("start_time")),
-            end_time=_clock(slot.get("end_time")),
-        ))
-    generated.sort(key=lambda row: (row.section_name, row.day_of_week, row.period_number, row.subject_code))
-    post_validation_errors = _validate_generated_entries(
-        generated, data, sections_by_id, selected_subjects, teaching_slots,
-    )
-    if post_validation_errors:
+    # Synchronous solver, validation, feature extraction and ranking calls cannot
+    # be forcibly interrupted mid-operation; checkpoints bound work between calls.
+    elapsed = monotonic() - generation_started
+    if not valid_candidates:
+        if validation_failures:
+            return TimetableGenerationResponse(
+                status="VALIDATION_FAILED",
+                message=f"The solver found schedules, but independent validation rejected them ({len(validation_failures)} hard-constraint violation(s) in the last candidate). The preview was withheld.",
+                errors=validation_failures,
+                diagnostics=diagnostics,
+                sections=len(data["sections"]), scheduled_periods=0,
+                solver_seconds=solver_elapsed, generation_seconds=elapsed,
+                input_fingerprint=input_fingerprint,
+            )
+        if last_status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            status = last_status if last_status is not None else cp_model.UNKNOWN
+            explanation = (
+                "The selected weekly requirements cannot fit without faculty, room, or section conflicts."
+                if status == cp_model.INFEASIBLE
+                else "CP-SAT could not find a solution within the 20-second generation time budget. Try fewer sections or review the scheduling inputs."
+            )
+            if status == cp_model.INFEASIBLE:
+                assumption_indices = set(solver.SufficientAssumptionsForInfeasibility())
+                category_labels = {
+                    "section_conflicts": "Section overlap constraints",
+                    "faculty_conflicts": "Faculty overlap constraints",
+                    "classroom_conflicts": "Classroom overlap constraints",
+                    "faculty_workload": "Faculty weekly workload limits",
+                }
+                core_session_keys = [
+                    key for key, literal in session_assumptions.items()
+                    if literal.Index() in assumption_indices
+                ]
+                diagnostics.conflicting_session_blocks = [
+                    next(report for report in diagnostics.session_blocks
+                         if (str(report.section_id), str(report.subject_id), report.block_index - 1) == key)
+                    for key in core_session_keys
+                ]
+                diagnostics.session_pair_conflicts = _session_pair_analysis(diagnostics.conflicting_session_blocks)
+                diagnostics.solver_conflict_categories = (["Required weekly sessions"] if core_session_keys else []) + [
+                    category_labels[name]
+                    for name, literal in constraint_groups.items()
+                    if literal.Index() in assumption_indices
+                ]
+                if diagnostics.solver_conflict_categories:
+                    diagnostics.notes.append("CP-SAT returned a sufficient infeasibility assumption core. It is not guaranteed to be a minimum conflict set.")
+                    explanation = "No valid timetable fits the current inputs. Conflicting constraints: " + ", ".join(diagnostics.solver_conflict_categories) + "."
+                    if diagnostics.conflicting_session_blocks:
+                        block_labels = [
+                            f"{block.section_name} / {block.subject_code} block {block.block_index} ({block.required_period_count} period(s))"
+                            for block in diagnostics.conflicting_session_blocks
+                        ]
+                        explanation += " Required session blocks in the conflict core: " + "; ".join(block_labels) + "."
+                else:
+                    diagnostics.notes.append("CP-SAT proved infeasibility but did not return a usable assumption core; the solver-level cause is not isolated.")
+                    explanation = "No valid timetable fits the current inputs. CP-SAT proved the constraints infeasible, but could not isolate a smaller conflict set. Review the listed subject placements, faculty availability, rooms, and weekly limits."
+            return TimetableGenerationResponse(
+                status="INFEASIBLE" if status == cp_model.INFEASIBLE else "UNKNOWN",
+                message=explanation, diagnostics=diagnostics,
+                sections=len(data["sections"]), scheduled_periods=0,
+                solver_seconds=solver_elapsed, generation_seconds=elapsed,
+            )
+        return TimetableGenerationResponse(
+            status="UNKNOWN",
+            message="The 20-second generation time budget expired before CP-SAT returned a feasible candidate.",
+            diagnostics=diagnostics, sections=len(data["sections"]),
+            scheduled_periods=0, solver_seconds=solver_elapsed,
+            generation_seconds=elapsed,
+        )
+
+    from app.services.timetable_quality import TimetableQualityError, rank_timetable_candidates
+
+    try:
+        selected_index, quality_metadata = rank_timetable_candidates(
+            valid_candidates, data["sections"], list(teaching_slots.values()),
+            deadline=generation_deadline,
+        )
+    except TimetableQualityError as error:
         return TimetableGenerationResponse(
             status="VALIDATION_FAILED",
-            message=f"The solver found a schedule, but independent validation found {len(post_validation_errors)} hard-constraint violation(s). The preview was withheld.",
-            errors=post_validation_errors,
+            message="The solver found valid schedules, but their quality data could not be safely evaluated. The preview was withheld.",
+            errors=[ValidationIssue(
+                code="candidate_quality_invalid",
+                message=str(error),
+                severity="error",
+            )],
             diagnostics=diagnostics,
             sections=len(data["sections"]),
             scheduled_periods=0,
-            solver_seconds=elapsed,
+            solver_seconds=solver_elapsed,
+            generation_seconds=monotonic() - generation_started,
             input_fingerprint=input_fingerprint,
-            teaching_slots=[GeneratedTeachingSlot(day_of_week=day, slot_order=_slot_order(row), period_number=period, start_time=_clock(row.get("start_time")), end_time=_clock(row.get("end_time"))) for (day, period), row in sorted(teaching_slots.items())],
-            break_slots=[
-                GeneratedTeachingSlot(day_of_week=_as_int(slot.get("day_of_week")), slot_order=_slot_order(slot), period_number=_as_int(slot.get("period_number")) if slot.get("period_number") is not None else None, start_time=_clock(slot.get("start_time")), end_time=_clock(slot.get("end_time")))
-                for slot in data["slots"]
-                if slot.get("is_demo") is False and slot.get("is_break") is True and slot.get("is_enabled") is not False
-            ],
         )
+    generated = valid_candidates[selected_index]
     total_periods = sum(entry.period_count for entry in generated)
     return TimetableGenerationResponse(
-        status=status_name,
-        message="A valid timetable preview was generated. Nothing was saved to Supabase.",
+        status=candidate_statuses[selected_index],
+        message="A valid timetable preview was generated and ranked. Nothing was saved to Supabase.",
         diagnostics=diagnostics,
         entries=generated,
+        quality=quality_metadata,
         input_fingerprint=input_fingerprint,
         teaching_slots=[GeneratedTeachingSlot(day_of_week=day, slot_order=_slot_order(row), period_number=period, start_time=_clock(row.get("start_time")), end_time=_clock(row.get("end_time"))) for (day, period), row in sorted(teaching_slots.items())],
         break_slots=[
@@ -913,5 +1015,6 @@ def generate_timetable_preview(
         ],
         sections=len(data["sections"]),
         scheduled_periods=total_periods,
-        solver_seconds=elapsed,
+        solver_seconds=solver_elapsed,
+        generation_seconds=monotonic() - generation_started,
     )

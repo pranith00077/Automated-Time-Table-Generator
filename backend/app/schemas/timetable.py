@@ -200,6 +200,16 @@ class TimetableGenerationDiagnostics(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
+class TimetableQualityMetadata(BaseModel):
+    score: int = Field(ge=0, le=100)
+    ranking_method: str
+    validated_candidate_count: int = Field(ge=1, le=8)
+    feature_values: dict[str, float]
+    penalty_points: dict[str, float]
+    rule_score: int = Field(ge=0, le=100)
+    training_note: str
+
+
 class TimetableGenerationResponse(BaseModel):
     status: Literal["OPTIMAL", "FEASIBLE", "INFEASIBLE", "NOT_READY", "UNKNOWN", "VALIDATION_FAILED"]
     message: str
@@ -210,9 +220,11 @@ class TimetableGenerationResponse(BaseModel):
     input_fingerprint: str | None = None
     errors: list[ValidationIssue] = Field(default_factory=list)
     diagnostics: TimetableGenerationDiagnostics | None = None
+    quality: TimetableQualityMetadata | None = None
     sections: int
     scheduled_periods: int
     solver_seconds: float
+    generation_seconds: float = 0.0
 
 
 class SavedTimetableSection(BaseModel):
