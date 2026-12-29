@@ -3,6 +3,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { BrandLockup } from '../BrandLockup.jsx'
 import { BRAND_SUBTITLE } from '../../branding.js'
+import { SidebarIcon } from './SidebarIcon.jsx'
 
 export default function FacultyLayout() {
   const { user, logout } = useAuth()
@@ -21,7 +22,7 @@ export default function FacultyLayout() {
       <nav className="sidebar-navigation">
         <section className="sidebar-nav-group"><div className="sidebar-group-title">MY WORKSPACE</div>
           <NavLink to="/faculty-review" aria-label="My timetable reviews" title="My timetable reviews" onClick={() => setMobileOpen(false)} className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}>
-            <span className="sidebar-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4.5h6M9 10h6M9 14h3M15.5 16l1.5 1.5 3-3" /></svg></span>
+            <span className="sidebar-link-icon"><SidebarIcon name="calendarCheck" /></span>
             <span className="sidebar-link-label">My timetable reviews</span>
           </NavLink>
         </section>

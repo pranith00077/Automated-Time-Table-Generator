@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext.jsx'
 import { BranchProvider, useBranch } from '../../context/BranchContext.jsx'
 import { BrandLockup } from '../BrandLockup.jsx'
 import { BRAND_SUBTITLE } from '../../branding.js'
+import { SidebarIcon } from './SidebarIcon.jsx'
 
 const navigationGroups = [
   { title: 'OVERVIEW', items: [['Dashboard', '/dashboard', '▦']] },
@@ -23,6 +24,18 @@ const navigationGroups = [
 ]
 
 const pageTitles = Object.fromEntries(navigationGroups.flatMap(group => group.items.map(([label, path]) => [path, label])))
+const sidebarIconByPath = {
+  '/dashboard': 'dashboard',
+  '/academic': 'academic',
+  '/faculty': 'faculty',
+  '/faculty-identities': 'logins',
+  '/subjects': 'subjects',
+  '/classrooms': 'classrooms',
+  '/faculty-timetable': 'calendar',
+  '/timetable': 'calendarPlus',
+  '/saved-timetables': 'versions',
+  '/feedback': 'feedback',
+}
 
 function AdminLayoutContent() {
   const { logout, user } = useAuth()
@@ -51,11 +64,11 @@ function AdminLayoutContent() {
           {navigationGroups.map(group => (
             <section className="sidebar-nav-group" key={group.title}>
               <div className="sidebar-group-title">{group.title}</div>
-              {group.items.map(([label, path, symbol]) => (
+              {group.items.map(([label, path]) => (
                 <NavLink key={path} to={path} title={collapsed ? label : undefined}
                   onClick={() => setMobileOpen(false)}
                   className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}>
-                  <span className="sidebar-link-icon" aria-hidden="true">{symbol}</span><span className="sidebar-link-label">{label}</span>
+                  <span className="sidebar-link-icon"><SidebarIcon name={sidebarIconByPath[path]} /></span><span className="sidebar-link-label">{label}</span>
                 </NavLink>
               ))}
             </section>
