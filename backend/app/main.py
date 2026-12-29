@@ -4,6 +4,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.timetable import router as timetable_router
+from app.api.auth import router as auth_router
+from app.api.faculty_mappings import router as faculty_mappings_router
+from app.api.dashboard import router as dashboard_router
 from app.core.config import settings
 
 app = FastAPI(
@@ -21,6 +24,9 @@ app.add_middleware(
 )
 
 app.include_router(timetable_router, prefix="/api")
+app.include_router(auth_router, prefix="/api")
+app.include_router(faculty_mappings_router, prefix="/api")
+app.include_router(dashboard_router, prefix="/api")
 
 
 @app.get("/")

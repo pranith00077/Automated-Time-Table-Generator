@@ -3,7 +3,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
 
 function LoginPage() {
-  const { isAuthenticated, isLoading, login } = useAuth()
+  const { isAuthenticated, isLoading, login, role } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
@@ -16,7 +16,7 @@ function LoginPage() {
   }
 
   if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />
+    return <Navigate to={role === 'faculty' ? '/faculty-review' : '/dashboard'} replace />
   }
 
   async function handleSubmit(event) {
@@ -25,8 +25,8 @@ function LoginPage() {
     setIsSubmitting(true)
 
     try {
-      await login({ email, password })
-      const destination = location.state?.from?.pathname || '/dashboard'
+      const signedInRole = await login({ email, password })
+      const destination = location.state?.from?.pathname || (signedInRole === 'faculty' ? '/faculty-review' : '/dashboard')
       navigate(destination, { replace: true })
     } catch (loginError) {
       setError(loginError.message)
@@ -39,8 +39,8 @@ function LoginPage() {
     <main className="auth-page">
       <section className="auth-card" aria-labelledby="login-title">
         <p className="eyebrow">College Timetable Generator</p>
-        <h1 id="login-title">Admin sign in</h1>
-        <p className="auth-description">Sign in with your administrator account to continue.</p>
+        <h1 id="login-title">Sign in</h1>
+        <p className="auth-description">Sign in with your administrator account or your mapped faculty account.</p>
         <form className="auth-form" onSubmit={handleSubmit}>
           <label htmlFor="email">Email</label>
           <input id="email" name="email" type="email" autoComplete="username" value={email}

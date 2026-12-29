@@ -251,7 +251,7 @@ function FacultyPage() {
       notifyTimetableInputsChanged()
       const refreshed = await loadData(false)
       if (!refreshed) return false
-      setMessage({ type: 'success', text: successText })
+      setMessage({ type: 'success', text: typeof successText === 'function' ? successText() : successText })
       return true
     } catch (error) {
       if (String(currentBranchId.current) === String(operationBranchId)) setMessage({ type: 'error', text: error.message })
@@ -406,9 +406,15 @@ function FacultyPage() {
 
   async function confirmDelete(member) {
     const assignmentCount = assignmentsByFaculty.get(member.id)?.length ?? 0
-    const text = `Delete ${member.full_name} (${member.employee_code})? This also removes ${assignmentCount} subject assignment${assignmentCount === 1 ? '' : 's'} and saved availability.`
+    const text = `Remove ${member.full_name} (${member.employee_code})? If historical timetable feedback exists, the faculty record will be deactivated and retained. Otherwise, this removes ${assignmentCount} subject assignment${assignmentCount === 1 ? '' : 's'} and saved availability.`
     if (!window.confirm(text)) return
-    const deleted = await perform(() => deleteFaculty(member.id), 'Faculty member deleted.')
+    let wasDeactivated = false
+    const deleted = await perform(async () => {
+      const result = await deleteFaculty(member.id)
+      wasDeactivated = result.deactivated
+    }, () => wasDeactivated
+      ? 'Historical feedback was preserved; the faculty record was deactivated.'
+      : 'Faculty member deleted.')
     if (deleted && panelFacultyId === member.id) setPanelMode(null)
   }
 

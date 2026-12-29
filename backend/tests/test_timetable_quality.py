@@ -126,14 +126,17 @@ class TimetableQualityTests(unittest.TestCase):
         with patch.object(timetable_quality, "extract_quality_features", side_effect=[
             {name: 1.0 for name in timetable_quality.QUALITY_WEIGHTS},
             {name: 0.0 for name in timetable_quality.QUALITY_WEIGHTS},
-        ]), patch.object(timetable_quality, "_get_model", return_value=ChosenModel()):
+        ]), patch.object(timetable_quality, "train_feedback_model", return_value=timetable_quality.FeedbackTrainingResult(
+            ChosenModel(), {"status": "activated", "reason": "evaluation_passed", "model_version": "feedback-rf-v1-test", "dataset_size": 30, "training_candidates": 22, "test_candidates": 8, "metrics": {}, "training_seconds": 0.01, "aggregation_strategy": "test"},
+        )):
             index, metadata = timetable_quality.rank_timetable_candidates(
                 [[{}], [{}]], [], [], deadline=float("inf"),
+                client=object(),
             )
 
         self.assertEqual(index, 0)
         self.assertLess(metadata["rule_score"], 1)
-        self.assertEqual(metadata["ranking_method"], "random_forest_synthetic_criteria")
+        self.assertEqual(metadata["ranking_method"], "random_forest_genuine_feedback")
 
     def test_model_that_finishes_after_deadline_uses_rule_fallback(self):
         clock = [0.0]
@@ -142,40 +145,52 @@ class TimetableQualityTests(unittest.TestCase):
             def predict(self, _features):
                 raise AssertionError("prediction must not start after the deadline")
 
-        def slow_training():
+        def slow_training(_client):
             clock[0] = 2.0
-            return UnusedModel()
+            return timetable_quality.FeedbackTrainingResult(UnusedModel(), {
+                "status": "activated", "reason": "evaluation_passed", "model_version": "v1", "dataset_size": 30,
+                "training_candidates": 22, "test_candidates": 8, "metrics": {}, "training_seconds": 1.0,
+                "aggregation_strategy": "test",
+            })
 
         with patch.object(timetable_quality, "monotonic", side_effect=lambda: clock[0]), \
-                patch.object(timetable_quality, "_get_model", side_effect=slow_training):
+                patch.object(timetable_quality, "train_feedback_model", side_effect=slow_training):
             _index, metadata = timetable_quality.rank_timetable_candidates(
                 [[{"section_id": "s", "subject_id": "x", "faculty_id": "f", "classroom_id": "r", "day_of_week": 1, "period_number": 1, "period_count": 1}]],
-                [{"id": "s"}], [{"day_of_week": 1, "slot_order": 1, "period_number": 1}], deadline=1.0,
+                [{"id": "s"}], [{"day_of_week": 1, "slot_order": 1, "period_number": 1}], deadline=1.0, client=object(),
             )
 
-        self.assertEqual(metadata["ranking_method"], "rule_based_fallback")
+        self.assertEqual(metadata["ranking_method"], "rule_based_training_exceeded_generation_deadline")
 
     def test_model_prediction_failure_uses_rule_based_fallback(self):
         class BrokenModel:
             def predict(self, _features):
                 raise RuntimeError("simulated model failure")
 
-        with patch.object(timetable_quality, "_get_model", return_value=BrokenModel()):
+        with patch.object(timetable_quality, "train_feedback_model", return_value=timetable_quality.FeedbackTrainingResult(
+            BrokenModel(), {"status": "activated", "reason": "evaluation_passed", "model_version": "v1", "dataset_size": 30,
+            "training_candidates": 22, "test_candidates": 8, "metrics": {}, "training_seconds": 0.01, "aggregation_strategy": "test"},
+        )):
             index, metadata = timetable_quality.rank_timetable_candidates(
                 [[{"section_id": "s", "subject_id": "x", "faculty_id": "f", "classroom_id": "r", "day_of_week": 1, "period_number": 1, "period_count": 1}]],
-                [{"id": "s"}], [{"day_of_week": 1, "slot_order": 1, "period_number": 1}],
+                [{"id": "s"}], [{"day_of_week": 1, "slot_order": 1, "period_number": 1}], client=object(),
             )
 
         self.assertEqual(index, 0)
-        self.assertEqual(metadata["ranking_method"], "rule_based_fallback")
+        self.assertEqual(metadata["ranking_method"], "rule_based_feedback_model_prediction_failed")
         self.assertEqual(metadata["score"], metadata["rule_score"])
-        self.assertIn("synthetic labels", metadata["training_note"])
+        self.assertEqual(metadata["training_status"], "fallback")
+        self.assertEqual(metadata["training_note"], "model_prediction_failed")
 
     def test_training_failure_uses_rule_based_fallback(self):
-        with patch.object(timetable_quality, "_get_model", return_value=None):
+        with patch.object(timetable_quality, "train_feedback_model", return_value=timetable_quality.FeedbackTrainingResult(
+            None, {"status": "fallback", "reason": "insufficient_distinct_reviewed_candidates", "model_version": None,
+                   "dataset_size": 0, "training_candidates": 0, "test_candidates": 0, "metrics": {}, "training_seconds": 0.0,
+                   "aggregation_strategy": "test"},
+        )):
             _index, metadata = timetable_quality.rank_timetable_candidates(
                 [[{"section_id": "s", "subject_id": "x", "faculty_id": "f", "classroom_id": "r", "day_of_week": 1, "period_number": 1, "period_count": 1}]],
-                [{"id": "s"}], [{"day_of_week": 1, "slot_order": 1, "period_number": 1}],
+                [{"id": "s"}], [{"day_of_week": 1, "slot_order": 1, "period_number": 1}], client=object(),
             )
 
         self.assertEqual(metadata["ranking_method"], "rule_based_fallback")

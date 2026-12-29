@@ -1,9 +1,10 @@
 """Schemas for timetable readiness validation."""
 
-from typing import Literal
+from math import isfinite
+from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class TimetableValidationRequest(BaseModel):
@@ -208,6 +209,14 @@ class TimetableQualityMetadata(BaseModel):
     penalty_points: dict[str, float]
     rule_score: int = Field(ge=0, le=100)
     training_note: str
+    model_version: str | None = None
+    training_status: Literal["activated", "fallback"] = "fallback"
+    training_dataset_size: int = Field(default=0, ge=0)
+    training_candidates: int = Field(default=0, ge=0)
+    test_candidates: int = Field(default=0, ge=0)
+    training_metrics: dict[str, float] = Field(default_factory=dict)
+    training_seconds: float = Field(default=0.0, ge=0)
+    training_metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class TimetableGenerationResponse(BaseModel):
@@ -221,10 +230,46 @@ class TimetableGenerationResponse(BaseModel):
     errors: list[ValidationIssue] = Field(default_factory=list)
     diagnostics: TimetableGenerationDiagnostics | None = None
     quality: TimetableQualityMetadata | None = None
+    generation_group_id: UUID | None = None
+    candidate_signature: str | None = None
     sections: int
     scheduled_periods: int
     solver_seconds: float
     generation_seconds: float = 0.0
+
+
+class TimetableCandidateFeedbackRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    generation_group_id: UUID
+    candidate_signature: str = Field(pattern=r"^[0-9a-f]{64}$")
+    rating: int = Field(strict=True, ge=1, le=5)
+    comments: str | None = Field(default=None, max_length=4000)
+    categories: dict[str, bool | int | float | str] = Field(default_factory=dict)
+
+    @field_validator("categories")
+    @classmethod
+    def validate_categories(cls, categories: dict[str, bool | int | float | str]) -> dict[str, bool | int | float | str]:
+        if len(categories) > 32:
+            raise ValueError("At most 32 feedback categories may be submitted.")
+        for name, value in categories.items():
+            if not name.strip() or len(name) > 64:
+                raise ValueError("Feedback category names must contain 1 to 64 characters.")
+            if isinstance(value, float) and not isfinite(value):
+                raise ValueError("Feedback category numbers must be finite.")
+            if isinstance(value, str) and len(value) > 500:
+                raise ValueError("Feedback category text must not exceed 500 characters.")
+        return categories
+
+
+class TimetableCandidateFeedbackResponse(BaseModel):
+    id: UUID
+    generation_group_id: UUID
+    candidate_signature: str
+    reviewer_type: Literal["administrator", "faculty"]
+    rating: int
+    rubric_version: str
+    submitted_at: str
 
 
 class SavedTimetableSection(BaseModel):

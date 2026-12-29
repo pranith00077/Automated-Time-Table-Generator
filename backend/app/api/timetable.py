@@ -2,10 +2,10 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter
-from fastapi import Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
-from app.core.auth import AdminSupabase
+from app.core.auth import AdminSupabase, FacultySupabase, bearer_scheme
+from fastapi.security import HTTPAuthorizationCredentials
 from app.schemas.timetable import (
     TimetableGenerationRequest,
     TimetableGenerationResponse,
@@ -15,6 +15,8 @@ from app.schemas.timetable import (
     SavedTimetableResponse,
     SavedTimetableSummary,
     UpdateSavedTimetableRequest,
+    TimetableCandidateFeedbackResponse,
+    TimetableCandidateFeedbackRequest,
 )
 from app.services.timetable_generation import generate_timetable_preview
 from app.services.timetable_persistence import (
@@ -26,8 +28,100 @@ from app.services.timetable_persistence import (
     get_faculty_timetable,
 )
 from app.services.timetable_validation import validate_timetable_inputs
+from app.services.timetable_feedback import (
+    list_administrator_feedback_history,
+    list_faculty_feedback_candidates,
+    submit_timetable_candidate_feedback,
+)
+from app.services.timetable_quality import feedback_training_client
 
 router = APIRouter(prefix="/timetable", tags=["timetable"])
+
+
+def _admin_auth_user_id(client, credentials: HTTPAuthorizationCredentials | None) -> UUID:
+    if credentials is None or credentials.scheme.lower() != "bearer" or not credentials.credentials:
+        raise HTTPException(status_code=401, detail="A valid Supabase access token is required.")
+    try:
+        response = client.auth.get_user(credentials.credentials)
+        user = getattr(response, "user", None)
+        return UUID(str(user.id))
+    except Exception:
+        raise HTTPException(status_code=503, detail="Unable to verify the administrator identity.") from None
+
+
+def _feedback_response(row: dict) -> TimetableCandidateFeedbackResponse:
+    return TimetableCandidateFeedbackResponse(
+        id=UUID(str(row["id"])),
+        generation_group_id=UUID(str(row["generation_group_id"])),
+        candidate_signature=str(row["candidate_signature"]),
+        reviewer_type=row["reviewer_type"],
+        rating=int(row["rating"]),
+        rubric_version=str(row["rubric_version"]),
+        submitted_at=str(row["submitted_at"]),
+    )
+
+
+@router.post("/feedback/administrator", response_model=TimetableCandidateFeedbackResponse, status_code=201)
+def submit_administrator_feedback(
+    request: TimetableCandidateFeedbackRequest,
+    client: AdminSupabase,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+) -> TimetableCandidateFeedbackResponse:
+    reviewer_id = _admin_auth_user_id(client, credentials)
+    row = submit_timetable_candidate_feedback(
+        client,
+        generation_group_id=request.generation_group_id,
+        candidate_signature=request.candidate_signature,
+        reviewer_auth_user_id=reviewer_id,
+        reviewer_type="administrator",
+        rating=request.rating,
+        comments=request.comments,
+        categories=request.categories,
+    )
+    return _feedback_response(row)
+
+
+@router.post("/feedback/faculty", response_model=TimetableCandidateFeedbackResponse, status_code=201)
+def submit_faculty_feedback(
+    request: TimetableCandidateFeedbackRequest,
+    identity: FacultySupabase,
+) -> TimetableCandidateFeedbackResponse:
+    row = submit_timetable_candidate_feedback(
+        identity.client,
+        generation_group_id=request.generation_group_id,
+        candidate_signature=request.candidate_signature,
+        reviewer_auth_user_id=identity.auth_user_id,
+        reviewer_type="faculty",
+        faculty_id=identity.faculty_id,
+        rating=request.rating,
+        comments=request.comments,
+        categories=request.categories,
+    )
+    return _feedback_response(row)
+
+
+@router.get("/feedback/faculty/candidates")
+def faculty_feedback_candidates(identity: FacultySupabase) -> list[dict]:
+    """Return complete candidate previews that include the mapped faculty user."""
+    return list_faculty_feedback_candidates(identity.client, identity.faculty_id)
+
+
+@router.get("/feedback/administrator/history")
+def administrator_feedback_history(
+    client: AdminSupabase,
+    branch_id: UUID | None = Query(default=None),
+    generation_group_id: UUID | None = Query(default=None),
+    candidate_signature: str | None = Query(default=None, pattern=r"^[0-9a-f]{64}$"),
+) -> dict:
+    """Return read-only feedback history to authenticated administrators only."""
+    if (generation_group_id is None) != (candidate_signature is None):
+        raise HTTPException(status_code=422, detail="generation_group_id and candidate_signature must be supplied together.")
+    return list_administrator_feedback_history(
+        client,
+        branch_id=branch_id,
+        generation_group_id=generation_group_id,
+        candidate_signature=candidate_signature,
+    )
 
 
 @router.get("/faculty")
@@ -56,7 +150,8 @@ def generate_preview(request: TimetableGenerationRequest, client: AdminSupabase)
         from fastapi import HTTPException
 
         raise HTTPException(status_code=422, detail="section_ids must not contain duplicates.")
-    return generate_timetable_preview(client, request.academic_year_id, request.section_ids, request.branch_id)
+    with feedback_training_client(client):
+        return generate_timetable_preview(client, request.academic_year_id, request.section_ids, request.branch_id)
 
 
 @router.post("/save", response_model=SavedTimetableResponse)

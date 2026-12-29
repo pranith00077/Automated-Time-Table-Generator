@@ -33,11 +33,16 @@ class _Query:
         self.table_name = table_name
         self.columns = None
         self.query_log = query_log
+        self.insert_payload = None
         if query_log is not None:
             query_log.append(self)
 
     def select(self, columns):
         self.columns = columns
+        return self
+
+    def insert(self, payload):
+        self.insert_payload = payload
         return self
 
     def eq(self, column, value):
@@ -56,6 +61,9 @@ class _Query:
         return self
 
     def execute(self):
+        if self.insert_payload is not None:
+            self.data.append(self.insert_payload)
+            return type("Response", (), {"data": [self.insert_payload]})()
         rows = [row for row in self.data if all(
             row.get(column) in value if isinstance(value, set) else row.get(column) == value
             for column, value in self.filters
@@ -69,6 +77,7 @@ class _Client:
         self.query_log = []
         self.tables.setdefault("timetable_runs", [])
         self.tables.setdefault("timetable_entries", [])
+        self.tables.setdefault("timetable_generation_candidates", [])
 
     def table(self, name):
         return _Query(self.tables[name], name, self.query_log)
@@ -844,7 +853,13 @@ class TimetableGenerationTests(unittest.TestCase):
         self.assertEqual(len(independently_checked), 8)
         self.assertTrue(all(not errors for _, errors in independently_checked))
         self.assertEqual(result.quality.validated_candidate_count, 8)
-        self.assertIn("synthetic labels", result.quality.training_note)
+        self.assertEqual(result.quality.training_status, "fallback")
+        self.assertEqual(result.quality.training_note, "authenticated_feedback_database_client_unavailable")
+        self.assertIsNotNone(result.generation_group_id)
+        self.assertEqual(len(result.candidate_signature), 64)
+        stored_candidate = client.tables["timetable_generation_candidates"][0]
+        self.assertEqual(stored_candidate["feature_snapshot"], result.quality.feature_values)
+        self.assertEqual(len(stored_candidate["candidate_snapshot"]["entries"]), len(result.entries))
         self.assertLessEqual(result.solver_seconds, 20.0)
         self.assertGreaterEqual(result.quality.score, 0)
         self.assertLessEqual(result.quality.score, 100)

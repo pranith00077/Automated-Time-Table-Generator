@@ -1,29 +1,20 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../services/supabase.js'
+import { getVerifiedApplicationIdentity } from '../services/authApi.js'
 
 const AuthContext = createContext(null)
-const UNAUTHORIZED_MESSAGE = 'You are not authorized as an administrator.'
-
-async function isAdministrator(userId) {
-  const { data, error } = await supabase
-    .from('admin_users')
-    .select('user_id')
-    .eq('user_id', userId)
-    .maybeSingle()
-
-  if (error) {
-    throw new Error('Unable to verify administrator access. Please try again.')
-  }
-
-  return Boolean(data)
-}
+const UNAUTHORIZED_MESSAGE = 'This account is not authorized. Faculty accounts must be linked to a faculty record by an administrator.'
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
+  const [role, setRole] = useState(null)
+  const [facultyId, setFacultyId] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
 
   const clearSession = useCallback(() => {
     setUser(null)
+    setRole(null)
+    setFacultyId(null)
     setIsLoading(false)
   }, [])
 
@@ -34,14 +25,11 @@ export function AuthProvider({ children }) {
     }
 
     try {
-      const authorized = await isAdministrator(session.user.id)
-      if (!authorized) {
-        await supabase.auth.signOut()
-        clearSession()
-        return false
-      }
-
-      setUser(session.user)
+      const identity = await getVerifiedApplicationIdentity(session.access_token)
+      if (String(identity.user_id) !== String(session.user.id)) throw new Error('The verified identity did not match the signed-in account.')
+      setUser({ ...session.user, appRole: identity.role })
+      setRole(identity.role)
+      setFacultyId(identity.faculty_id ?? null)
       setIsLoading(false)
       return true
     } catch (error) {
@@ -91,19 +79,17 @@ export function AuthProvider({ children }) {
     }
 
     try {
-      const authorized = await isAdministrator(data.user.id)
-      if (!authorized) {
-        await supabase.auth.signOut()
-        clearSession()
-        throw new Error(UNAUTHORIZED_MESSAGE)
-      }
-
-      setUser(data.user)
+      const identity = await getVerifiedApplicationIdentity(data.session.access_token)
+      if (String(identity.user_id) !== String(data.user.id)) throw new Error('The verified identity did not match the signed-in account.')
+      setUser({ ...data.user, appRole: identity.role })
+      setRole(identity.role)
+      setFacultyId(identity.faculty_id ?? null)
       setIsLoading(false)
+      return identity.role
     } catch (verificationError) {
       await supabase.auth.signOut()
       clearSession()
-      throw verificationError
+      throw verificationError.status === 403 ? new Error(UNAUTHORIZED_MESSAGE) : verificationError
     }
   }, [clearSession])
 
@@ -115,11 +101,15 @@ export function AuthProvider({ children }) {
 
   const value = useMemo(() => ({
     user,
+    role,
+    facultyId,
+    isAdministrator: role === 'administrator',
+    isFaculty: role === 'faculty',
     isLoading,
     isAuthenticated: Boolean(user),
     login,
     logout,
-  }), [user, isLoading, login, logout])
+  }), [user, role, facultyId, isLoading, login, logout])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

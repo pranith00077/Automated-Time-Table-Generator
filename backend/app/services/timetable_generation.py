@@ -8,7 +8,7 @@ from hashlib import sha256
 import json
 from time import monotonic
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from ortools.sat.python import cp_model
@@ -623,6 +623,36 @@ def _candidate_signature(entries: list[GeneratedTimetableEntry]) -> tuple[tuple[
     ) for entry in entries))
 
 
+def _candidate_signature_digest(entries: list[GeneratedTimetableEntry]) -> str:
+    canonical = json.dumps(_candidate_signature(entries), separators=(",", ":"), ensure_ascii=True)
+    return sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _register_feedback_candidate(
+    client: Client,
+    generation_group_id: UUID,
+    candidate_signature: str,
+    entries: list[GeneratedTimetableEntry],
+    feature_values: dict[str, float],
+    candidate_snapshot: dict[str, Any],
+) -> None:
+    """Preserve real selected-candidate features for later authenticated review."""
+    faculty_ids = sorted({str(entry.faculty_id) for entry in entries if entry.faculty_id is not None})
+    try:
+        client.table("timetable_generation_candidates").insert({
+            "generation_group_id": str(generation_group_id),
+            "candidate_signature": candidate_signature,
+            "faculty_ids": faculty_ids,
+            "feature_snapshot": feature_values,
+            "candidate_snapshot": candidate_snapshot,
+        }).execute()
+    except Exception:
+        raise HTTPException(
+            status_code=503,
+            detail="The timetable was generated, but its feedback reference could not be registered. Please retry generation.",
+        ) from None
+
+
 def _add_no_good_cut(model: cp_model.CpModel, selected_variables: list[Any]) -> None:
     """Exclude exactly the currently selected placement combination."""
     if selected_variables:
@@ -993,6 +1023,16 @@ def generate_timetable_preview(
             input_fingerprint=input_fingerprint,
         )
     generated = valid_candidates[selected_index]
+    generation_group_id = uuid4()
+    candidate_signature = _candidate_signature_digest(generated)
+    _register_feedback_candidate(
+        client,
+        generation_group_id,
+        candidate_signature,
+        generated,
+        quality_metadata["feature_values"],
+        {"entries": [entry.model_dump(mode="json") for entry in generated]},
+    )
     total_periods = sum(entry.period_count for entry in generated)
     return TimetableGenerationResponse(
         status=candidate_statuses[selected_index],
@@ -1000,6 +1040,8 @@ def generate_timetable_preview(
         diagnostics=diagnostics,
         entries=generated,
         quality=quality_metadata,
+        generation_group_id=generation_group_id,
+        candidate_signature=candidate_signature,
         input_fingerprint=input_fingerprint,
         teaching_slots=[GeneratedTeachingSlot(day_of_week=day, slot_order=_slot_order(row), period_number=period, start_time=_clock(row.get("start_time")), end_time=_clock(row.get("end_time"))) for (day, period), row in sorted(teaching_slots.items())],
         break_slots=[

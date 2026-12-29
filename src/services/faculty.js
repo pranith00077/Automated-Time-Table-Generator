@@ -196,23 +196,43 @@ export async function saveFaculty(values, id = null, selectedBranchId = null) {
   }
 }
 
-export async function deleteFaculty(id) {
-  let { error } = await supabase.from('faculty').delete().eq('id', id)
+async function facultyHasFeedback(id, client) {
+  const { data, error } = await client.from('timetable_candidate_feedback')
+    .select('id').eq('faculty_id', id).limit(1)
+  if (error?.code === '42P01' || error?.code === 'PGRST205') return false
+  if (error) throw new Error(`Faculty feedback history could not be checked: ${error.message}`)
+  return Boolean(data?.length)
+}
+
+async function deactivateFaculty(id, client) {
+  const { error } = await client.from('faculty').update({ is_active: false }).eq('id', id)
+  if (error) throw new Error(`Historical feedback must be preserved, but the faculty record could not be deactivated: ${error.message}`)
+  return { deactivated: true }
+}
+
+export async function deleteFaculty(id, client = supabase) {
+  if (await facultyHasFeedback(id, client)) return deactivateFaculty(id, client)
+
+  let { error } = await client.from('faculty').delete().eq('id', id)
+  if (error?.code === '23503' && await facultyHasFeedback(id, client)) {
+    return deactivateFaculty(id, client)
+  }
   if (error?.code === '23503') {
-    const assignments = await supabase.from('faculty_subjects').delete().eq('faculty_id', id)
+    const assignments = await client.from('faculty_subjects').delete().eq('faculty_id', id)
     if (assignments.error) throw new Error(assignments.error.message)
-    const availability = await supabase.from('faculty_availability').delete().eq('faculty_id', id)
+    const availability = await client.from('faculty_availability').delete().eq('faculty_id', id)
     if (availability.error) throw new Error(availability.error.message)
-    ;({ error } = await supabase.from('faculty').delete().eq('id', id))
+    ;({ error } = await client.from('faculty').delete().eq('id', id))
   }
   if (error) throw new Error(error.message)
 
   const [assignments, availability] = await Promise.all([
-    supabase.from('faculty_subjects').delete().eq('faculty_id', id),
-    supabase.from('faculty_availability').delete().eq('faculty_id', id),
+    client.from('faculty_subjects').delete().eq('faculty_id', id),
+    client.from('faculty_availability').delete().eq('faculty_id', id),
   ])
   ensureSuccess(assignments)
   ensureSuccess(availability)
+  return { deactivated: false }
 }
 
 export async function getFacultyAvailability(facultyId, client = supabase) {

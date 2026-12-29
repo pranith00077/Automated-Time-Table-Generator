@@ -22,6 +22,12 @@ export function getTimetableQualityDisplay(quality) {
 
   return {
     score: quality.score,
+    trainingStatus: quality.training_status === 'activated' && typeof quality.model_version === 'string'
+      ? 'activated'
+      : 'fallback',
+    modelVersion: typeof quality.model_version === 'string' ? quality.model_version : null,
+    trainingDatasetSize: Number.isInteger(quality.training_dataset_size) ? quality.training_dataset_size : 0,
+    trainingNote: typeof quality.training_note === 'string' ? quality.training_note : '',
     ruleScore: typeof quality.rule_score === 'number' && Number.isFinite(quality.rule_score)
       ? quality.rule_score
       : null,

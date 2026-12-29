@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { sectionActivityLabel } from '../../utils/sectionActivity.js'
-import { generateTimetablePreview, saveTimetable, validateTimetable } from '../../services/timetableApi.js'
+import { generateTimetablePreview, saveTimetable, submitAdministratorTimetableFeedback, validateTimetable } from '../../services/timetableApi.js'
 import { getTimetableSetupOptions } from '../../services/timetableSetup.js'
 import { subscribeToTimetableInputChanges } from '../../services/timetablePreviewInvalidation.js'
 import { TimetableDayRow } from '../../components/TimetableDayRow.js'
@@ -9,6 +9,14 @@ import { buildTimetableColumns } from '../../utils/timetableColumns.js'
 import { getTimetableGenerationSeconds, getTimetableQualityDisplay } from '../../utils/timetableGenerationDisplay.js'
 import { formatTimetableSectionLabel } from '../../utils/timetableSectionLabel.js'
 import { useBranch } from '../../context/BranchContext.jsx'
+import { useAuth } from '../../context/AuthContext.jsx'
+import {
+  canSubmitAdministratorFeedback,
+  createTimetableFeedbackPayload,
+  getTimetableFeedbackErrorMessage,
+  getTimetableFeedbackKey,
+  TIMETABLE_FEEDBACK_CATEGORIES,
+} from '../../utils/timetableFeedback.js'
 import '../../styles/timetable.css'
 
 function issueCategory(issue) {
@@ -83,6 +91,7 @@ function generationDiagnostics(diagnostics) {
 
 function TimetablePage() {
   const { selectedBranchId, selectedBranch } = useBranch()
+  const { isAuthenticated } = useAuth()
   const [academicYears, setAcademicYears] = useState([])
   const [classSections, setClassSections] = useState([])
   const [selectedYearId, setSelectedYearId] = useState('')
@@ -102,6 +111,12 @@ function TimetablePage() {
   const saveRequestId = useRef(null)
   const [isSavingTimetable, setIsSavingTimetable] = useState(false)
   const [saveMessage, setSaveMessage] = useState(null)
+  const [feedbackRating, setFeedbackRating] = useState('')
+  const [feedbackCategories, setFeedbackCategories] = useState({})
+  const [feedbackComments, setFeedbackComments] = useState('')
+  const [isSubmittingFeedback, setIsSubmittingFeedback] = useState(false)
+  const [submittedFeedbackKey, setSubmittedFeedbackKey] = useState(null)
+  const [feedbackMessage, setFeedbackMessage] = useState(null)
 
   const loadOptions = useCallback(async () => {
     const requestId = ++branchRequest.current
@@ -223,6 +238,10 @@ function TimetablePage() {
     if (!selectedYearId || !selectedSectionIds.length) return
     setIsGenerating(true)
     setGeneration(null)
+    setFeedbackRating('')
+    setFeedbackCategories({})
+    setFeedbackComments('')
+    setFeedbackMessage(null)
     setCheckError('')
     const revision = inputRevision.current
     try {
@@ -238,6 +257,31 @@ function TimetablePage() {
       if (String(activeBranchId.current) === String(selectedBranchId)) setCheckError(error.message || 'Timetable preview generation failed.')
     } finally {
       setIsGenerating(false)
+    }
+  }
+
+  async function submitFeedback(event) {
+    event.preventDefault()
+    const candidateKey = getTimetableFeedbackKey(generation)
+    if (!canSubmitAdministratorFeedback(generation, isAuthenticated, isSubmittingFeedback, submittedFeedbackKey)) return
+
+    setIsSubmittingFeedback(true)
+    setFeedbackMessage(null)
+    try {
+      const payload = createTimetableFeedbackPayload(generation, {
+        rating: Number(feedbackRating),
+        categories: feedbackCategories,
+        comments: feedbackComments,
+      })
+      await submitAdministratorTimetableFeedback(payload)
+      setSubmittedFeedbackKey(candidateKey)
+      setFeedbackMessage({ type: 'success', text: 'Administrator feedback submitted. Thank you.' })
+    } catch (error) {
+      const text = getTimetableFeedbackErrorMessage(error)
+      if (error.status === 409) setSubmittedFeedbackKey(candidateKey)
+      setFeedbackMessage({ type: error.status === 409 ? 'notice' : 'error', text })
+    } finally {
+      setIsSubmittingFeedback(false)
     }
   }
 
@@ -276,6 +320,8 @@ function TimetablePage() {
 
   const qualityDisplay = getTimetableQualityDisplay(generation?.quality)
   const generationSeconds = getTimetableGenerationSeconds(generation)
+  const feedbackCandidateKey = getTimetableFeedbackKey(generation)
+  const feedbackAlreadySubmitted = Boolean(feedbackCandidateKey && submittedFeedbackKey === feedbackCandidateKey)
 
   return <main className="timetable-page">
     <div className="page-heading timetable-heading">
@@ -362,8 +408,11 @@ function TimetablePage() {
         {generationDiagnostics(generation.diagnostics)}
         {qualityDisplay && <aside className="timetable-quality-panel" aria-label="ML-assisted quality estimate">
           <div className="timetable-quality-score">
-            <span>ML-assisted quality estimate</span>
+            <span>{qualityDisplay.trainingStatus === 'activated' ? 'Feedback-trained ML estimate' : 'Rule-based quality estimate'}</span>
             <strong>{qualityDisplay.score}<small> / 100</small></strong>
+            {qualityDisplay.trainingStatus === 'activated'
+              ? <small>{qualityDisplay.trainingDatasetSize} reviewed candidates · model {qualityDisplay.modelVersion}</small>
+              : <small>Feedback model not activated: {qualityDisplay.trainingNote.replaceAll('_', ' ')}</small>}
           </div>
           <div className="timetable-quality-breakdown">
             <h3>Rule-based breakdown{qualityDisplay.ruleScore === null ? '' : ` · score ${qualityDisplay.ruleScore}/100`}</h3>
@@ -398,6 +447,37 @@ function TimetablePage() {
           })}
         </div>}
         <p className="timetable-preview-note">{generation.scheduled_periods} teaching periods · generation time {generationSeconds === null ? 'unavailable' : `${generationSeconds.toFixed(2)}s`} · no database records saved</p>
+        {(generation.status === 'OPTIMAL' || generation.status === 'FEASIBLE') && generation.entries.length > 0 && <section className="timetable-feedback" aria-labelledby="timetable-feedback-title">
+          <div className="section-heading"><div><h2 id="timetable-feedback-title">Administrator feedback</h2><p>Rate this generated candidate. Your feedback is linked to this preview.</p></div></div>
+          {!feedbackCandidateKey
+            ? <p className="timetable-feedback-unavailable" role="status">Feedback is unavailable because this backend response did not include a candidate reference.</p>
+            : <form className="timetable-feedback-form" onSubmit={submitFeedback}>
+              <label className="timetable-feedback-field">Overall rating
+                <select value={feedbackRating} onChange={(event) => setFeedbackRating(event.target.value)} required disabled={feedbackAlreadySubmitted || isSubmittingFeedback}>
+                  <option value="">Choose a rating</option>
+                  {[1, 2, 3, 4, 5].map((rating) => <option key={rating} value={rating}>{rating} {rating === 1 ? 'star' : 'stars'}</option>)}
+                </select>
+              </label>
+              <div className="timetable-feedback-categories" aria-label="Structured feedback categories">
+                {TIMETABLE_FEEDBACK_CATEGORIES.map((category) => <label className="timetable-feedback-field" key={category.key}>
+                  {category.label}
+                  <select value={feedbackCategories[category.key] ?? ''} onChange={(event) => setFeedbackCategories((current) => ({ ...current, [category.key]: event.target.value }))} disabled={feedbackAlreadySubmitted || isSubmittingFeedback}>
+                    <option value="">Not rated</option>
+                    {category.options.map((option) => <option key={option} value={option}>{option[0].toUpperCase() + option.slice(1)}</option>)}
+                  </select>
+                </label>)}
+              </div>
+              <label className="timetable-feedback-field">Comments (optional)
+                <textarea value={feedbackComments} onChange={(event) => setFeedbackComments(event.target.value)} maxLength={4000} rows={3} disabled={feedbackAlreadySubmitted || isSubmittingFeedback} placeholder="Add a note about this timetable candidate" />
+              </label>
+              <div className="timetable-feedback-actions">
+                <button className="primary-button" type="submit" disabled={!canSubmitAdministratorFeedback(generation, isAuthenticated, isSubmittingFeedback, submittedFeedbackKey) || !feedbackRating}>
+                  {isSubmittingFeedback ? 'Submitting feedback…' : feedbackAlreadySubmitted ? 'Feedback submitted' : 'Submit feedback'}
+                </button>
+                {feedbackMessage && <p className={`timetable-feedback-message ${feedbackMessage.type}`} role={feedbackMessage.type === 'error' ? 'alert' : 'status'}>{feedbackMessage.text}</p>}
+              </div>
+            </form>}
+        </section>}
       </section>}
 
       <section className="timetable-card" aria-labelledby="section-subject-match-title">

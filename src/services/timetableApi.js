@@ -88,8 +88,49 @@ export function saveTimetable(payload) {
   return savedTimetableRequest('/api/timetable/save', { method: 'POST', body: payload })
 }
 
+export function submitAdministratorTimetableFeedback(payload) {
+  return savedTimetableRequest('/api/timetable/feedback/administrator', { method: 'POST', body: payload })
+}
+
+export function getFacultyFeedbackCandidates() {
+  return savedTimetableRequest('/api/timetable/feedback/faculty/candidates')
+}
+
+export function submitFacultyTimetableFeedback(payload) {
+  return savedTimetableRequest('/api/timetable/feedback/faculty', { method: 'POST', body: payload })
+}
+
+export function getAdministratorFeedbackHistory(filters = {}) {
+  const params = new URLSearchParams()
+  if (filters.branchId) params.set('branch_id', filters.branchId)
+  if (filters.generationGroupId) params.set('generation_group_id', filters.generationGroupId)
+  if (filters.candidateSignature) params.set('candidate_signature', filters.candidateSignature)
+  const query = params.size ? `?${params}` : ''
+  return savedTimetableRequest(`/api/timetable/feedback/administrator/history${query}`)
+}
+
+export function getFacultyIdentityMappings() {
+  return savedTimetableRequest('/api/admin/faculty-mappings')
+}
+
+export function createFacultyIdentityMapping(payload) {
+  return savedTimetableRequest('/api/admin/faculty-mappings', { method: 'POST', body: payload })
+}
+
+export function updateFacultyIdentityMapping(mappingId, payload) {
+  return savedTimetableRequest(`/api/admin/faculty-mappings/${encodeURIComponent(mappingId)}`, { method: 'PUT', body: payload })
+}
+
+export function deleteFacultyIdentityMapping(mappingId) {
+  return savedTimetableRequest(`/api/admin/faculty-mappings/${encodeURIComponent(mappingId)}`, { method: 'DELETE' })
+}
+
 export function getSavedTimetables(branchId) {
   return savedTimetableRequest(`/api/timetable/saved?branch_id=${encodeURIComponent(branchId)}`)
+}
+
+export function getDashboardSummary() {
+  return savedTimetableRequest('/api/dashboard/summary')
 }
 
 export function getFacultyTimetableOptions(branchId) {
