@@ -22,11 +22,11 @@ function CandidateEntries({ entries }) {
   )
   return <div className="table-wrap">
     <table className="faculty-review-table">
-      <thead><tr><th>Section</th><th>Day</th><th>Period</th><th>Subject / activity</th><th>Faculty</th><th>Room</th></tr></thead>
+      <thead><tr><th>Section</th><th>Day</th><th>Class number</th><th>Subject / activity</th><th>Faculty</th><th>Room</th></tr></thead>
       <tbody>{sorted.map((entry, index) => <tr key={`${entry.section_id}-${entry.day_of_week}-${entry.period_number}-${index}`}>
         <td>{entry.section_name || 'Section'}</td>
         <td>{DAYS[Number(entry.day_of_week) - 1] || `Day ${entry.day_of_week}`}</td>
-        <td>{entry.period_count > 1 ? `P${entry.period_number}–P${Number(entry.period_number) + Number(entry.period_count) - 1}` : `P${entry.period_number}`}</td>
+        <td>{entry.period_count > 1 ? `Class ${entry.period_number}–Class ${Number(entry.period_number) + Number(entry.period_count) - 1}` : `Class ${entry.period_number}`}</td>
         <td>{entry.subject_name || '—'}</td><td>{entry.faculty_name || '—'}</td><td>{entry.room_name || entry.room_code || '—'}</td>
       </tr>)}</tbody>
     </table>

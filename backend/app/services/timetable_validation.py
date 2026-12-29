@@ -26,10 +26,13 @@ def _rows(client: Client, table: str, columns: str = "*") -> list[dict[str, Any]
     return result.data or []
 
 
-def _time_slot_rows(client: Client, errors: list[ValidationIssue]) -> list[dict[str, Any]]:
-    columns = "id, day_of_week, slot_order, period_number, start_time, end_time, is_break, is_enabled, is_demo"
+def _time_slot_rows(client: Client, errors: list[ValidationIssue], branch_id: UUID | None) -> list[dict[str, Any]]:
+    columns = "id, branch_id, day_of_week, slot_order, period_number, start_time, end_time, is_break, is_enabled, is_demo"
     try:
-        result = client.table("time_slots").select(columns).eq("is_demo", False).execute()
+        query = client.table("time_slots").select(columns).eq("is_demo", False)
+        if branch_id is not None:
+            query = query.eq("branch_id", str(branch_id))
+        result = query.execute()
         return result.data or []
     except Exception as error:
         code = getattr(error, "code", None)
@@ -142,7 +145,10 @@ def validate_timetable_inputs(client: Client, requested_section_ids: list[UUID],
                 errors.append(ValidationIssue(code="subject_without_active_faculty", message=f"Subject '{subject_label}' has no active assigned faculty member.", severity="error", section_id=UUID(section_id), subject_id=UUID(subject_id)))
 
     availability = _rows(client, "faculty_availability", "faculty_id, day_of_week, period_number, is_available")
-    time_slots = _time_slot_rows(client, errors)
+    effective_branch_id = requested_branch_id
+    if effective_branch_id is None and len(selected_branch_ids) == 1:
+        effective_branch_id = UUID(next(iter(selected_branch_ids)))
+    time_slots = _time_slot_rows(client, errors, effective_branch_id)
     availability_by_faculty: dict[str, set[tuple[int, int]]] = defaultdict(set)
     teaching_slots: set[tuple[int, int]] = set()
     teaching_slot_rows: dict[tuple[int, int], dict[str, Any]] = {}
@@ -190,6 +196,22 @@ def validate_timetable_inputs(client: Client, requested_section_ids: list[UUID],
         for day, orders in slot_orders_by_day.items():
             if sorted(orders) != list(range(1, max(orders) + 1)):
                 errors.append(ValidationIssue(code="invalid_time_slot_order", message=f"Day {day} chronological slot orders must be sequential starting at 1.", severity="error"))
+    selected_branch = branches_by_id.get(str(effective_branch_id)) if effective_branch_id else None
+    if selected_branch:
+        branch_code = str(selected_branch.get("code") or "").upper()
+        branch_name = str(selected_branch.get("name") or "").upper()
+        expected_period_count = 6 if branch_code in {"CSE", "05"} or branch_name == "CSE" else (
+            7 if branch_code in {"ME", "MECH", "MECHANICAL"} or "MECHANICAL" in branch_name else None
+        )
+        if expected_period_count is not None:
+            for day in sorted(slot_orders_by_day):
+                actual_period_count = sum(1 for slot_day, _period in teaching_slots if slot_day == day)
+                if actual_period_count != expected_period_count:
+                    errors.append(ValidationIssue(
+                        code="branch_teaching_period_count",
+                        message=f"Branch {selected_branch.get('code') or selected_branch.get('name')} requires exactly {expected_period_count} teaching periods on day {day}; the configured schedule has {actual_period_count}. Break blocks do not count.",
+                        severity="error",
+                    ))
     if not time_slots:
         errors.append(ValidationIssue(code="no_time_slots", message="No time-slot records were found. Configure working days and periods in Academic Setup, then save the schedule.", severity="error"))
     elif not teaching_slots:

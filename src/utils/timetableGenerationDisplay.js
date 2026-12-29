@@ -4,8 +4,8 @@ const QUALITY_BREAKDOWN_LABELS = {
   section_gaps: 'Section timetable gaps',
   faculty_idle_gaps: 'Faculty idle gaps',
   repeated_subject_same_day: 'Repeated same-day subject sessions',
-  early_period_use: 'Early-period use',
-  late_period_use: 'Late-period use',
+  early_period_use: 'Early-class use',
+  late_period_use: 'Late-class use',
 }
 
 export function getTimetableQualityDisplay(quality) {

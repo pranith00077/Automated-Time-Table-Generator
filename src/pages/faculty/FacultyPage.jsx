@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ActionIconButton } from '../../components/ActionIconButton.jsx'
 import {
   deleteFaculty,
   deleteSectionActivityAssignment,
@@ -16,6 +17,7 @@ import { notifyTimetableInputsChanged } from '../../services/timetablePreviewInv
 import { useBranch } from '../../context/BranchContext.jsx'
 import { createRequestGate } from '../../services/branchScopedData.js'
 import { resetFacultyBranchView } from '../../services/facultyBranchLogic.js'
+import { useScrollToForm } from '../../hooks/useScrollToForm.js'
 import '../../styles/faculty.css'
 
 const DAYS = [
@@ -46,6 +48,10 @@ function FacultyPage() {
   const { selectedBranchId, selectedBranch } = useBranch()
   const requestGate = useRef(createRequestGate())
   const availabilityRequestGate = useRef(createRequestGate())
+  const facultyFormRef = useRef(null)
+  const activityFormRef = useRef(null)
+  const requestFacultyFormFocus = useScrollToForm(facultyFormRef)
+  const requestActivityFormFocus = useScrollToForm(activityFormRef)
   const currentBranchId = useRef(selectedBranchId)
   currentBranchId.current = selectedBranchId
   const [data, setData] = useState({ faculty: [], otherFaculty: [], unassignedFaculty: [], facultyBranches: [], subjects: [], facultySubjects: [], timeSlots: [], academicYears: [], classSections: [], sectionActivityAssignments: [] })
@@ -179,11 +185,12 @@ function FacultyPage() {
   function beginActivityCreate() {
     const availableSlot = sectionTimeSlots.find((slot) => !slot.is_break && !activityBySlot.has(slot.id))
     if (!activitySection || !availableSlot) {
-      setMessage({ type: 'error', text: activitySection ? 'No unassigned teaching periods are available for this section.' : 'Select a class section first.' })
+      setMessage({ type: 'error', text: activitySection ? 'No unassigned teaching classes are available for this section.' : 'Select a class section first.' })
       return
     }
     setActivityDraft({ id: null, day_of_week: availableSlot.day_of_week, period_number: availableSlot.period_number, slot_order: availableSlot.slot_order ?? availableSlot.period_number, activity_type: 'library' })
     setMessage(null)
+    requestActivityFormFocus()
   }
 
   function beginActivityEdit(assignment) {
@@ -197,7 +204,7 @@ function FacultyPage() {
     const operationBranchId = selectedBranchId
     const slot = sectionSlotsByOrder.get(availabilityKey(Number(activityDraft?.day_of_week), Number(activityDraft?.slot_order)))
     if (!activitySection || !slot) {
-      setMessage({ type: 'error', text: 'Select a configured day and period.' })
+      setMessage({ type: 'error', text: 'Select a configured day and class.' })
       return
     }
     setIsSaving(true)
@@ -223,7 +230,7 @@ function FacultyPage() {
   }
 
   async function removeSectionActivity(assignment) {
-    if (!window.confirm(`Remove ${sectionActivityLabel(assignment.activity_type)} from this section period?`)) return
+    if (!window.confirm(`Remove ${sectionActivityLabel(assignment.activity_type)} from this section class?`)) return
     const operationBranchId = selectedBranchId
     setIsSaving(true)
     setMessage(null)
@@ -267,6 +274,7 @@ function FacultyPage() {
     setFormOpen(true)
     setPanelMode(null)
     setMessage(null)
+    requestFacultyFormFocus()
   }
 
   function startEdit(member) {
@@ -316,7 +324,7 @@ function FacultyPage() {
       is_active: form.is_active,
     }
     if (!Number.isInteger(values.max_weekly_periods) || values.max_weekly_periods < 0) {
-      setMessage({ type: 'error', text: 'Maximum weekly periods must be a non-negative whole number.' })
+      setMessage({ type: 'error', text: 'Maximum weekly classes must be a non-negative whole number.' })
       return
     }
     const saved = await perform(
@@ -439,17 +447,17 @@ function FacultyPage() {
         <article className="faculty-stat"><span>Total faculty</span><strong>{data.faculty.length}</strong></article>
         <article className="faculty-stat"><span>Active</span><strong>{activeFaculty}</strong></article>
         <article className="faculty-stat"><span>Inactive</span><strong>{inactiveFaculty}</strong></article>
-        <article className="faculty-stat"><span>Assigned teaching periods</span><strong>{[...workloadByFaculty.values()].reduce((sum, value) => sum + value, 0)}</strong></article>
+        <article className="faculty-stat"><span>Assigned teaching classes</span><strong>{[...workloadByFaculty.values()].reduce((sum, value) => sum + value, 0)}</strong></article>
       </section>
 
       {formOpen && <section className="faculty-card" aria-labelledby="faculty-form-title">
         <div className="section-heading"><div><h2 id="faculty-form-title">{editingId ? 'Edit faculty' : 'Add faculty'}</h2><p>Enter the faculty member’s profile and weekly teaching limit.</p></div></div>
-        <form className="setup-form faculty-form" onSubmit={submitFaculty}>
+        <form ref={facultyFormRef} className="setup-form faculty-form" onSubmit={submitFaculty}>
           <label>Employee ID<input value={form.employee_code} onChange={(event) => setForm({ ...form, employee_code: event.target.value })} required /></label>
           <label>Full name<input value={form.full_name} onChange={(event) => setForm({ ...form, full_name: event.target.value })} required /></label>
           <label>Email <span className="optional-label">optional</span><input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label>
           <label>Department <span className="optional-label">optional</span><input value={form.department} onChange={(event) => setForm({ ...form, department: event.target.value })} /></label>
-          <label>Maximum weekly periods<input type="number" min="0" step="1" value={form.max_weekly_periods} onChange={(event) => setForm({ ...form, max_weekly_periods: event.target.value })} required /></label>
+          <label>Maximum weekly classes<input type="number" min="0" step="1" value={form.max_weekly_periods} onChange={(event) => setForm({ ...form, max_weekly_periods: event.target.value })} required /></label>
           <label className="faculty-active-toggle"><input type="checkbox" checked={form.is_active} onChange={(event) => setForm({ ...form, is_active: event.target.checked })} />Active</label>
           <div className="form-actions"><button className="primary-button" disabled={isSaving}>{isSaving ? 'Saving…' : editingId ? 'Save changes' : 'Add faculty'}</button>
             <button className="secondary-button" type="button" onClick={() => { setFormOpen(false); setEditingId(null) }}>Cancel</button></div>
@@ -470,14 +478,24 @@ function FacultyPage() {
               <td><strong>{member.employee_code}</strong></td>
               <td><div className="faculty-name">{member.full_name}</div><div className="faculty-email">{member.email || 'No email'}</div></td>
               <td>{member.department || '—'}</td>
-              <td><div className="workload-label">{workload} / {member.max_weekly_periods ?? 20} periods</div><div className="workload-track"><span style={{ width: `${percent}%` }} /></div></td>
+              <td><div className="workload-label">{workload} / {member.max_weekly_periods ?? 20} classes</div><div className="workload-track"><span style={{ width: `${percent}%` }} /></div></td>
               <td><span className={member.is_active ? 'status-pill active' : 'status-pill'}>{member.is_active ? 'Active' : 'Inactive'}</span></td>
               <td><div className="faculty-row-actions">
-                <button type="button" className="text-button" onClick={() => openSubjects(member)}>Subjects</button>
-                <button type="button" className="text-button" onClick={() => openAvailability(member)}>Availability</button>
-                <button type="button" className="text-button" onClick={() => startEdit(member)}>Edit</button>
-                <button type="button" className="text-button" disabled={isSaving} onClick={() => removeFacultyEligibility(member)}>Remove branch eligibility</button>
-                <button type="button" className="text-button danger" disabled={isSaving} onClick={() => confirmDelete(member)}>Delete</button>
+                <button type="button" className="faculty-action-button" aria-label="Subjects" title="Subjects" onClick={() => openSubjects(member)}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 7v14M12 7C9 4.5 5.5 4 3 5v13c2.5-1 6-.5 9 2M12 7c2.5-2.5 6-3 9-2v13c-3-1-6.5-.5-9 2" /><path d="M6 9c1.5-.3 3-.1 4.5.5M18 9c-1.5-.3-3-.1-4.5.5" /></svg>
+                </button>
+                <button type="button" className="faculty-action-button" aria-label="Availability" title="Availability" onClick={() => openAvailability(member)}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="14" height="16" rx="2" /><path d="M7 2v4M13 2v4M3 9h14M10 12v3l2 1" /><circle cx="17" cy="17" r="4" /></svg>
+                </button>
+                <button type="button" className="faculty-action-button faculty-action-edit" aria-label="Edit" title="Edit" onClick={() => startEdit(member)}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" /></svg>
+                </button>
+                <button type="button" className="faculty-action-button faculty-action-eligibility" aria-label="Remove branch eligibility" title="Remove branch eligibility" disabled={isSaving} onClick={() => removeFacultyEligibility(member)}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="6" cy="4" r="2.3" /><circle cx="6" cy="20" r="2.3" /><circle cx="18" cy="7" r="2.3" /><path d="M6 6.3v11.4M18 9.3a9 9 0 0 1-9 9M15.5 17.5h6" /></svg>
+                </button>
+                <button type="button" className="faculty-action-button faculty-action-delete" aria-label="Delete" title="Delete" disabled={isSaving} onClick={() => confirmDelete(member)}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5" /></svg>
+                </button>
               </div></td>
             </tr>
           })}
@@ -501,7 +519,7 @@ function FacultyPage() {
           {data.unassignedFaculty.length
             ? <div className="faculty-unassigned-list">{data.unassignedFaculty.map((member) => <span key={member.id}>
               {member.full_name} ({member.employee_code})
-              <button type="button" className="text-button" onClick={() => startEdit(member)}>Edit central record</button>
+              <ActionIconButton action="edit" label={`Edit central record for ${member.full_name}`} onClick={() => startEdit(member)} />
             </span>)}</div>
             : <span>All central faculty records have at least one branch assignment.</span>}
         </div>
@@ -528,7 +546,7 @@ function FacultyPage() {
                     ? [...current, subject.id]
                     : current.filter((id) => id !== subject.id))} />
                 <span><strong>{subject.subject_code} — {subject.subject_name}</strong>
-                  <small>Year {subject.year_of_study}, semester {subject.semester_number} · {subject.subject_type} · {subject.periods_per_week} periods/week{subject.is_active ? '' : ' · inactive'}</small></span>
+                  <small>Year {subject.year_of_study}, semester {subject.semester_number} · {subject.subject_type} · {subject.periods_per_week} classes/week{subject.is_active ? '' : ' · inactive'}</small></span>
               </label>
             })}
             {assignableSubjects.length === 0 && <p className="faculty-muted">No normal subjects are available for faculty assignment.</p>}
@@ -541,8 +559,8 @@ function FacultyPage() {
         <div className="section-heading"><div><p className="eyebrow">{selectedFaculty.employee_code}</p><h2 id="availability-title">Weekly availability · {selectedFaculty.full_name}</h2><p>Checked blocks are available for teaching. Break blocks cannot be selected.</p></div>
           <button type="button" className="secondary-button" onClick={() => setPanelMode(null)}>Close</button>
         </div>
-        {isLoadingAvailability ? <p role="status">Loading saved availability…</p> : configuredWeekSlots.length === 0 ? <p className="faculty-muted">No Monday–Saturday time slots are configured. Add working days and periods in Academic Setup first.</p> : <form onSubmit={submitAvailability}>
-          <div className="table-wrap"><table className="availability-table"><thead><tr><th>Day</th>{periodNumbers.map((number) => <th key={number}>Period {number}</th>)}</tr></thead><tbody>
+        {isLoadingAvailability ? <p role="status">Loading saved availability…</p> : configuredWeekSlots.length === 0 ? <p className="faculty-muted">No Monday–Saturday time slots are configured. Add working days and classes in Academic Setup first.</p> : <form onSubmit={submitAvailability}>
+          <div className="table-wrap"><table className="availability-table"><thead><tr><th>Day</th>{periodNumbers.map((number) => <th key={number}>Class {number}</th>)}</tr></thead><tbody>
             {DAYS.map((day) => <tr key={day.value}><th scope="row">{day.label}</th>{periodNumbers.map((period) => {
               const key = availabilityKey(day.value, period)
               const slot = slotsByKey.get(key)
@@ -555,7 +573,7 @@ function FacultyPage() {
           <div className="faculty-panel-actions"><button className="primary-button" disabled={isSaving}>{isSaving ? 'Saving…' : 'Save availability'}</button></div>
         </form>}
         <div className="section-activities-panel" aria-labelledby="section-activities-title">
-          <div className="section-heading"><div><h3 id="section-activities-title">Section Activities</h3><p>Assign fixed Library or No Class periods to a section. These assignments are independent of faculty availability.</p></div>
+          <div className="section-heading"><div><h3 id="section-activities-title">Section Activities</h3><p>Assign fixed Library or No Class blocks to a section. These assignments are independent of faculty availability.</p></div>
             <button type="button" className="primary-button" onClick={beginActivityCreate} disabled={isSaving || !activitySections.length}>Add activity</button>
           </div>
           <div className="section-activity-filters">
@@ -577,7 +595,7 @@ function FacultyPage() {
           {activitySections.length > 0 && sectionTimeSlots.length > 0 && <div className="table-wrap section-activity-grid-wrap">
             <table className="availability-table section-activity-grid"><thead><tr><th>Day</th>{sectionSlotOrders.map((order) => {
               const slot = sectionTimeSlots.find((item) => (item.slot_order ?? item.period_number) === order)
-              return <th key={order}>{slot?.is_break ? 'Break' : `Period ${slot?.period_number}`}<small>{slot?.start_time?.slice(0, 5)}–{slot?.end_time?.slice(0, 5)}</small></th>
+              return <th key={order}>{slot?.is_break ? 'Break' : `Class ${slot?.period_number}`}<small>{slot?.start_time?.slice(0, 5)}–{slot?.end_time?.slice(0, 5)}</small></th>
             })}</tr></thead>
               <tbody>{DAYS.map((day) => <tr key={day.value}><th scope="row">{day.label}</th>{sectionSlotOrders.map((order) => {
                 const key = availabilityKey(day.value, order)
@@ -588,12 +606,12 @@ function FacultyPage() {
                 if (!assignment) return <td key={key} className="section-activity-empty">—</td>
                 return <td key={key} className={`section-activity-cell ${assignment.activity_type}`}>
                   <strong>{sectionActivityLabel(assignment.activity_type)}</strong>
-                  <div><button type="button" className="text-button" onClick={() => beginActivityEdit(assignment)}>Edit</button><button type="button" className="text-button danger" disabled={isSaving} onClick={() => removeSectionActivity(assignment)}>Remove</button></div>
+                  <div className="row-actions"><ActionIconButton action="edit" label={`Edit ${sectionActivityLabel(assignment.activity_type)} activity`} onClick={() => beginActivityEdit(assignment)} /><button type="button" className="text-button danger" disabled={isSaving} onClick={() => removeSectionActivity(assignment)}>Remove</button></div>
                 </td>
               })}</tr>)}</tbody>
             </table>
           </div>}
-          {activityDraft && <form className="setup-form section-activity-form" onSubmit={submitSectionActivity}>
+          {activityDraft && <form ref={activityFormRef} className="setup-form section-activity-form" onSubmit={submitSectionActivity}>
             <label>Day<select value={activityDraft.day_of_week} onChange={(event) => {
               const day = Number(event.target.value)
               const firstSlot = sectionTimeSlots.find((slot) => slot.day_of_week === day && !slot.is_break)
@@ -601,14 +619,14 @@ function FacultyPage() {
             }} required>
               {DAYS.filter((day) => sectionTimeSlots.some((slot) => slot.day_of_week === day.value && !slot.is_break)).map((day) => <option key={day.value} value={day.value}>{day.label}</option>)}
             </select></label>
-            <label>Period<select value={activityDraft.slot_order} onChange={(event) => {
+            <label>Class<select value={activityDraft.slot_order} onChange={(event) => {
               const slot = sectionTimeSlots.find((item) => item.day_of_week === Number(activityDraft.day_of_week) && String(item.slot_order ?? item.period_number) === event.target.value)
               setActivityDraft((current) => ({ ...current, slot_order: Number(event.target.value), period_number: slot?.period_number ?? '' }))
             }} required>
               {sectionTimeSlots.filter((slot) => slot.day_of_week === Number(activityDraft.day_of_week)).map((slot) => {
                 const occupied = activityBySlot.get(slot.id)
                 const disabled = slot.is_break || (occupied && occupied.id !== activityDraft.id)
-                return <option key={slot.id} value={slot.slot_order ?? slot.period_number} disabled={disabled}>{slot.is_break ? 'Break' : `Period ${slot.period_number}`} · {timeRange(slot)}{occupied && occupied.id !== activityDraft.id ? ' · Already assigned' : ''}</option>
+                return <option key={slot.id} value={slot.slot_order ?? slot.period_number} disabled={disabled}>{slot.is_break ? 'Break' : `Class ${slot.period_number}`} · {timeRange(slot)}{occupied && occupied.id !== activityDraft.id ? ' · Already assigned' : ''}</option>
               })}
             </select></label>
             <label>Activity type<select value={activityDraft.activity_type} onChange={(event) => setActivityDraft((current) => ({ ...current, activity_type: event.target.value }))} required>

@@ -33,13 +33,13 @@ test('prepares saved section metadata, timings, normal entry details and fixed a
   assert.equal(section.sectionName, 'Section A')
   assert.equal(section.yearOfStudy, 3)
   assert.equal(section.semester, 5)
-  assert.deepEqual(section.columns.map((column) => column.label), ['P1', 'P2', 'BREAK', 'P3'])
+  assert.deepEqual(section.columns.map((column) => column.label), ['Class 1', 'Class 2', 'BREAK', 'Class 3'])
   assert.equal(section.columns[0].timing, '09:00-10:00')
   assert.deepEqual(section.rows[0].cells[0], {
     title: 'Database Systems Lab',
     faculty: 'Faculty: Ravi Kumar',
     classroom: 'Room: Computing Lab 1',
-    periodRange: 'P1-P2',
+    periodRange: 'Class 1-Class 2',
     activityType: 'normal',
     spanColumns: 2,
   })
@@ -69,7 +69,7 @@ test('keeps every configured day and the final period, spanning multi-period ent
   const prepared = prepareSavedTimetablePdf(run)
   const section = prepared.sections[0]
   assert.equal(section.rows.length, 7)
-  assert.equal(section.columns.find((column) => column.label === 'P7')?.label, 'P7')
+  assert.equal(section.columns.find((column) => column.label === 'Class 7')?.label, 'Class 7')
   assert.equal(section.rows[0].cells[5].title, 'Final Period Subject')
   assert.equal(section.rows[0].cells[5].spanColumns, 2)
   assert.equal(section.rows[0].cells[6].continuation, true)
@@ -80,12 +80,12 @@ test('keeps every configured day and the final period, spanning multi-period ent
   assert.equal(new TextDecoder().decode(pdfBytes.slice(0, 5)), '%PDF-')
   assert.equal(doc.internal.pageSize.getWidth() > doc.internal.pageSize.getHeight(), true)
   const operations = doc.internal.pages.flat().join('\n')
-  assert.match(operations, /\(P7\) Tj/)
+  assert.match(operations, /\(Class 7\) Tj/)
   assert.match(operations, /\(Final Period Subject\) Tj/)
   const renderedText = [...operations.matchAll(/\(([^)]*)\) Tj/g)].map((match) => match[1]).join(' ')
   assert.ok(renderedText.includes('Sunday Period Seven'))
   assert.match(operations, /\(2026-2027 - Version 4\) Tj/)
-  const p7Page = pageLayouts.find((page) => page.columnLabels.includes('P7'))
+  const p7Page = pageLayouts.find((page) => page.columnLabels.includes('Class 7'))
   assert.ok(p7Page, 'P7 must be assigned to a rendered PDF page')
   assert.ok(p7Page.tableRight <= p7Page.pageWidth - 10 + 0.01, 'P7 page must stay within the right printable margin')
 })
@@ -122,13 +122,13 @@ test('uses each saved branch snapshot and its exact times and breaks for PDF exp
     const { doc, prepared, pageLayouts } = await createSavedTimetablePdfDocument(run, { columns: previewColumns, blocksPerDay })
     const operations = doc.internal.pages.flat().join('\n')
     const text = [...operations.matchAll(/\(([^)]*)\) Tj/g)].map((match) => match[1]).join(' ')
-    assert.ok(prepared.sections[0].columns.some((column) => column.label === `P${periods}`))
+    assert.ok(prepared.sections[0].columns.some((column) => column.label === `Class ${periods}`))
     assert.deepEqual(prepared.sections[0].columns.map((column) => column.label), previewColumns.map((column) => column.is_break ? 'BREAK' : `P${column.period_number}`))
-    assert.ok(text.includes(`P${periods}`))
+    assert.ok(text.includes(`Class ${periods}`))
     assert.ok(text.includes(`${branchName} Final Period`))
     assert.ok(text.includes(`${branchName} Faculty`))
     assert.ok(text.includes(`${branchName} Room`))
-    assert.ok(pageLayouts.some((page) => page.columnLabels.includes(`P${periods}`)))
+    assert.ok(pageLayouts.some((page) => page.columnLabels.includes(`Class ${periods}`)))
     assert.equal(prepared.blocksPerDay, periods)
     assert.equal(diagnosticContext.branch.id, `branch-${branchName.toLowerCase()}`)
     assert.equal(diagnosticContext.branch.name, branchName)
@@ -175,7 +175,7 @@ test('uses Academic Setup teaching-slot counts for 6, 7, and 8 blocks, preservin
     assert.equal(previewTeachingCount, blocksPerDay)
     assert.equal(prepared.blocksPerDay, blocksPerDay)
     assert.equal(labels.filter((label) => label.startsWith('P')).length, blocksPerDay)
-    assert.equal(labels[0], 'P1')
+    assert.equal(labels[0], 'Class 1')
     assert.equal(labels.filter((label) => label.startsWith('P')).at(-1), `P${blocksPerDay}`)
     assert.equal(labels[2], 'BREAK')
     assert.equal(labels[4], 'BREAK')
@@ -274,11 +274,11 @@ test('reports actual PDF inputs, page headers, P7 position, and printable bounda
   assert.ok(capturedReport.pdf_page_count >= 1)
   assert.equal(capturedReport.p7_included_in_final_pdf_layout, true)
   assert.equal(capturedReport.p7_header_text_in_pdf_document, true)
-  const p7Layout = capturedReport.pages.flatMap((page) => page.columns).find((column) => column.label === 'P7')
+  const p7Layout = capturedReport.pages.flatMap((page) => page.columns).find((column) => column.label === 'Class 7')
   assert.ok(p7Layout)
   assert.ok(p7Layout.right <= capturedReport.pages[0].pageWidth - 10 + 0.01)
   assert.equal(capturedReport.pdf_page_count, 1)
-  assert.deepEqual(capturedReport.pages[0].columnLabels, ['P1', 'P2', 'BREAK', 'P3', 'BREAK', 'P4', 'P5', 'P6', 'P7'])
+  assert.deepEqual(capturedReport.pages[0].columnLabels, ['Class 1', 'Class 2', 'BREAK', 'Class 3', 'BREAK', 'Class 4', 'Class 5', 'Class 6', 'Class 7'])
 })
 
 test('rejects missing or empty saved timetable content instead of preparing a blank PDF', () => {

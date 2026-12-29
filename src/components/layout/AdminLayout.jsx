@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { BranchProvider, useBranch } from '../../context/BranchContext.jsx'
+import { BrandLockup } from '../BrandLockup.jsx'
+import { BRAND_SUBTITLE } from '../../branding.js'
 
 const navigationGroups = [
   { title: 'OVERVIEW', items: [['Dashboard', '/dashboard', '▦']] },
@@ -40,7 +42,7 @@ function AdminLayoutContent() {
       <aside className="workspace-sidebar" aria-label="Main navigation">
         <div className="sidebar-brand-row">
           <NavLink className="sidebar-brand" to="/dashboard" onClick={() => setMobileOpen(false)}>
-            <span className="brand-mark">CT</span><span className="sidebar-brand-text">Campus<span>Planner</span></span>
+            <BrandLockup className="sidebar-brand-lockup" />
           </NavLink>
           <button className="sidebar-collapse-button" type="button" onClick={() => setCollapsed(value => !value)} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>{collapsed ? '›' : '‹'}</button>
         </div>
@@ -66,7 +68,7 @@ function AdminLayoutContent() {
         <header className="workspace-topbar">
           <div className="topbar-leading">
             <button className="mobile-menu-button" type="button" aria-label="Open navigation" onClick={() => setMobileOpen(true)}>☰</button>
-            <div><div className="topbar-eyebrow">COLLEGE TIMETABLE GENERATOR</div><h1 className="topbar-title">{pageTitles[location.pathname] || 'Workspace'}</h1></div>
+            <div><div className="topbar-eyebrow">{BRAND_SUBTITLE}</div><h1 className="topbar-title">{pageTitles[location.pathname] || 'Workspace'}</h1></div>
           </div>
           <div className="topbar-actions">
             <div className="branch-selector topbar-branch-selector">

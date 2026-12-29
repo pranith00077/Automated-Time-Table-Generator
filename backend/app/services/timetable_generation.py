@@ -358,7 +358,7 @@ def _diagnostic_snapshot(
     )
 
 
-def _collect_data(client: Client, section_ids: list[UUID]) -> dict[str, Any]:
+def _collect_data(client: Client, section_ids: list[UUID], branch_id: UUID) -> dict[str, Any]:
     section_id_strings = {str(value) for value in section_ids}
     sections = [row for row in _rows(client, "class_sections", "id, academic_year_id, branch_id, year_of_study, semester_number, section_name, student_count, fixed_classroom_id") if str(row.get("id")) in section_id_strings]
     academic_years = _rows(client, "academic_years", "id, name, is_active")
@@ -369,13 +369,13 @@ def _collect_data(client: Client, section_ids: list[UUID]) -> dict[str, Any]:
     availability = _rows(client, "faculty_availability", "faculty_id, day_of_week, period_number, is_available")
     classrooms = _rows(client, "classrooms", "id, room_code, room_name, room_type, capacity, is_active")
     try:
-        slots = client.table("time_slots").select("id, day_of_week, slot_order, period_number, start_time, end_time, is_break, is_enabled, is_demo").eq("is_demo", False).execute().data or []
+        slots = client.table("time_slots").select("id, branch_id, day_of_week, slot_order, period_number, start_time, end_time, is_break, is_enabled, is_demo").eq("branch_id", str(branch_id)).eq("is_demo", False).execute().data or []
     except Exception:
         # The generator must never accidentally consume demo rows. Unlike readiness,
         # there is no safe fallback if the isolation flag cannot be queried.
         raise HTTPException(
             status_code=503,
-            detail="Could not read regular time slots using is_demo = false. Verify the global time_slots schema and administrator RLS access before generating a preview.",
+            detail="Could not read regular time slots for the selected branch. Verify the branch-scoped time_slots schema and administrator RLS access before generating a preview.",
         ) from None
     try:
         section_activities = (
@@ -686,7 +686,9 @@ def generate_timetable_preview(
         branch_values = {str(row.get("branch_id")) for row in section_rows}
         if len(branch_values) == 1:
             effective_branch_id = UUID(next(iter(branch_values)))
-    data = _collect_data(client, section_ids)
+    if effective_branch_id is None:
+        raise HTTPException(status_code=422, detail="A branch is required to load its configured timetable periods.")
+    data = _collect_data(client, section_ids, effective_branch_id)
     input_fingerprint = _input_fingerprint(data, academic_year_id, section_ids)
     year_ids = {str(section.get("academic_year_id")) for section in data["sections"]}
     if year_ids != {str(academic_year_id)} or len(data["sections"]) != len(section_ids):

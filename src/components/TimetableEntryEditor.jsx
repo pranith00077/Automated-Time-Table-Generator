@@ -51,13 +51,13 @@ export function TimetableEntryEditor({ entry, editOptions, onSubjectChange, onFa
           {days.map((day) => <option key={day} value={day}>{DAY_NAMES[day - 1] ?? `Day ${day}`}</option>)}
         </select>
       </label>
-      <label>Starting period
+      <label>Starting class
         <select value={entry.period_number} onChange={(event) => onPlacementChange(entry.day_of_week, Number(event.target.value))}>
-          {startPeriods.map((period) => <option key={period} value={period}>P{period}</option>)}
-          {!startPeriods.includes(entry.period_number) && <option value={entry.period_number}>P{entry.period_number} (invalid)</option>}
+          {startPeriods.map((period) => <option key={period} value={period}>Class {period}</option>)}
+          {!startPeriods.includes(entry.period_number) && <option value={entry.period_number}>Class {entry.period_number} (invalid)</option>}
         </select>
       </label>
     </div>
-    <small>{`${entry.period_count} period${entry.period_count === 1 ? '' : 's'}; duration is preserved`}</small>
+    <small>{`${entry.period_count} class${entry.period_count === 1 ? '' : 'es'}; duration is preserved`}</small>
   </div>
 }

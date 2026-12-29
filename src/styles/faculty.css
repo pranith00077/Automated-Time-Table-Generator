@@ -297,28 +297,51 @@
 
 .faculty-row-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.35rem;
 }
 
-.faculty-row-actions .text-button {
+.faculty-action-button {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  place-items: center;
   padding: 0;
-  border: 0;
-  color: #1d4ed8;
-  background: none;
-  font-size: 0.82rem;
-  font-weight: 600;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: #526176;
+  background: transparent;
+  cursor: pointer;
+  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
 }
 
-.faculty-row-actions .text-button:hover {
-  text-decoration: underline;
+.faculty-action-button svg {
+  display: block;
+  width: 18px;
+  height: 18px;
 }
 
-.faculty-row-actions .danger {
-  color: #b91c1c;
+.faculty-action-button:hover {
+  border-color: #e2e8f0;
+  color: #0f172a;
+  background: #f8fafc;
 }
 
-.faculty-row-actions .text-button:disabled {
+.faculty-action-button:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.faculty-action-edit { color: #2563eb; }
+.faculty-action-edit:hover { border-color: #bfdbfe; color: #1d4ed8; background: #eff6ff; }
+.faculty-action-eligibility { color: #b45309; }
+.faculty-action-eligibility:hover { border-color: #fde68a; color: #92400e; background: #fffbeb; }
+.faculty-action-delete { color: #b91c1c; }
+.faculty-action-delete:hover { border-color: #fecaca; color: #991b1b; background: #fef2f2; }
+
+.faculty-action-button:disabled {
   cursor: wait;
   opacity: 0.55;
 }
@@ -659,4 +682,181 @@
   .faculty-stat {
     padding: 0.8rem;
   }
+}
+
+/* Faculty login mappings: a focused setup surface with clear form and table hierarchy. */
+.faculty-login-page {
+  width: min(100%, 1240px);
+  padding-top: clamp(1.5rem, 3vw, 2.75rem);
+}
+
+.faculty-login-page .faculty-heading {
+  margin-bottom: 1.5rem;
+  padding: 0 0 1.35rem;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.faculty-login-page .faculty-heading h1 {
+  font-size: clamp(1.9rem, 3.2vw, 2.55rem);
+  letter-spacing: -0.05em;
+}
+
+.faculty-login-page .page-subtitle {
+  max-width: 68ch;
+  margin-top: 0.55rem;
+  line-height: 1.6;
+}
+
+.faculty-login-page > .setup-message {
+  margin: 0 0 1.1rem;
+  padding: 0.85rem 1rem;
+  border-radius: 10px;
+  line-height: 1.5;
+}
+
+.faculty-login-page .faculty-card {
+  margin-top: 1rem;
+  padding: clamp(1.1rem, 2.2vw, 1.65rem);
+  border-color: #dfe6ef;
+  border-radius: 14px;
+  box-shadow: 0 8px 26px rgb(15 23 42 / 4%);
+}
+
+.faculty-login-page .section-heading { margin-bottom: 1.25rem; }
+.faculty-login-page .section-heading h2 { font-size: 1.12rem; }
+.faculty-login-page .section-heading p { max-width: 78ch; line-height: 1.55; }
+
+.faculty-login-page .faculty-form {
+  grid-template-columns: minmax(220px, 0.95fr) minmax(280px, 1.25fr) auto;
+  align-items: end;
+  gap: 1rem;
+  padding-top: 0.15rem;
+}
+
+.faculty-login-page .faculty-form > label {
+  gap: 0.48rem;
+  color: #334155;
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.faculty-login-page .faculty-form select,
+.faculty-login-page .faculty-form input:not([type='checkbox']) {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.65rem 0.78rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  color: #0f172a;
+  background-color: #fff;
+  font: inherit;
+  font-size: 0.88rem;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.faculty-login-page .faculty-form input::placeholder { color: #94a3b8; }
+.faculty-login-page .faculty-form select:hover,
+.faculty-login-page .faculty-form input:not([type='checkbox']):hover { border-color: #94a3b8; }
+
+.faculty-login-page .faculty-form select:focus-visible,
+.faculty-login-page .faculty-form input:focus-visible {
+  border-color: #2563eb;
+  outline: 3px solid rgb(37 99 235 / 13%);
+  outline-offset: 1px;
+}
+
+.faculty-login-page .faculty-form :is(input, select):disabled {
+  color: #64748b;
+  background: #f8fafc;
+  cursor: not-allowed;
+}
+
+.faculty-login-page .faculty-form .form-actions { min-height: 44px; gap: 0.55rem; }
+.faculty-login-page .faculty-form .primary-button,
+.faculty-login-page .faculty-form .secondary-button {
+  min-height: 44px;
+  padding-inline: 1rem;
+  border-radius: 9px;
+  font-weight: 650;
+}
+
+.faculty-login-page .faculty-form + .setup-message {
+  margin: 0.9rem 0 0;
+  padding: 0.7rem 0.85rem;
+  border-radius: 8px;
+  font-size: 0.84rem;
+}
+
+.faculty-login-page .faculty-table {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.faculty-login-page .faculty-table th,
+.faculty-login-page .faculty-table td {
+  padding: 0.85rem 0.9rem;
+  border-bottom: 1px solid #e8edf3;
+  line-height: 1.45;
+}
+
+.faculty-login-page .faculty-table th {
+  color: #526176;
+  background: #f7f9fc;
+  font-size: 0.7rem;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+}
+
+.faculty-login-page .faculty-table th:first-child { border-radius: 8px 0 0; }
+.faculty-login-page .faculty-table th:last-child { border-radius: 0 8px 0 0; }
+.faculty-login-page .faculty-table tbody tr { transition: background-color 120ms ease; }
+.faculty-login-page .faculty-table tbody tr:hover { background: #fafcff; }
+.faculty-login-page .faculty-table tbody tr:last-child td { border-bottom: 0; }
+.faculty-login-page .faculty-table td:first-child { color: #172033; font-weight: 620; }
+.faculty-login-page .faculty-table td .muted { display: inline-block; margin-left: 0.3rem; color: #64748b; font-size: 0.78rem; font-weight: 500; }
+
+.faculty-login-page .faculty-table td code {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0.28rem 0.45rem;
+  overflow-wrap: anywhere;
+  border: 1px solid #e7edf5;
+  border-radius: 6px;
+  color: #334155;
+  background: #f8fafc;
+  font-size: 0.77rem;
+}
+
+.faculty-login-page .row-actions { display: flex; align-items: center; gap: 0.4rem; white-space: nowrap; }
+.faculty-login-page .row-actions .action-icon-button { width: 38px; height: 38px; border-color: #e2e8f0; background: #fff; }
+.faculty-login-page .row-actions .action-icon-button:hover { border-color: #bfdbfe; color: #1d4ed8; background: #eff6ff; }
+
+.faculty-login-page .row-actions .text-button.danger {
+  min-height: 38px;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  color: #b91c1c;
+  background: #fff;
+  font-size: 0.78rem;
+  font-weight: 650;
+  text-decoration: none;
+  transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+
+.faculty-login-page .row-actions .text-button.danger:hover {
+  border-color: #fca5a5;
+  color: #991b1b;
+  background: #fef2f2;
+}
+
+.faculty-login-page .faculty-table .empty-cell { padding: 2rem 1rem; color: #64748b; text-align: center; }
+
+@media (max-width: 760px) {
+  .faculty-login-page .faculty-form { grid-template-columns: minmax(0, 1fr); }
+  .faculty-login-page .faculty-form .form-actions { flex-wrap: wrap; }
+  .faculty-login-page .faculty-form .primary-button,
+  .faculty-login-page .faculty-form .secondary-button { min-height: 44px; }
 }

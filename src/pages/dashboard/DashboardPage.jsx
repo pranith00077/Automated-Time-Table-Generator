@@ -7,7 +7,7 @@ const quickActions = [
   { label: 'Generate Timetable', description: 'Build and review a valid schedule', path: '/timetable', icon: '↗', tone: 'blue' },
   { label: 'Manage Faculty', description: 'Faculty records and branch eligibility', path: '/faculty', icon: '◎', tone: 'violet' },
   { label: 'Manage Subjects', description: 'Courses and scheduling requirements', path: '/subjects', icon: '▤', tone: 'teal' },
-  { label: 'Academic Setup', description: 'Years, sections and teaching periods', path: '/academic', icon: '◷', tone: 'amber' },
+  { label: 'Academic Setup', description: 'Years, sections and teaching classes', path: '/academic', icon: '◷', tone: 'amber' },
   { label: 'View Feedback', description: 'Read administrator and faculty reviews', path: '/feedback', icon: '✳', tone: 'rose' },
   { label: 'Saved Timetables', description: 'Open, edit and export saved schedules', path: '/saved-timetables', icon: '▣', tone: 'slate' },
 ]

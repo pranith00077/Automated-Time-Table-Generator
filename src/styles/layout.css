@@ -11,6 +11,12 @@
 .brand-mark { display:grid; width:36px; height:36px; flex:0 0 36px; place-items:center; border:1px solid #ffffff30; border-radius:10px; color:#fff; background:#ffffff12; font-size:13px; font-weight:800; letter-spacing:-.04em; }
 .sidebar-brand-text { display:grid; gap:1px; color:#fff; font-size:14px; font-weight:750; letter-spacing:-.02em; white-space:nowrap; }
 .sidebar-brand-text span { color:#9eacc1; font-size:11px; font-weight:500; letter-spacing:.04em; }
+.brand-lockup { display:flex; min-width:0; align-items:center; gap:10px; }
+.brand-lockup-logo { display:block; width:42px; height:42px; flex:0 0 42px; border-radius:10px; object-fit:cover; }
+.brand-lockup-copy { display:grid; min-width:0; gap:3px; }
+.brand-lockup-copy strong { color:#fff; font-size:14px; font-weight:780; letter-spacing:-.025em; line-height:1.15; }
+.brand-lockup-copy small { color:#afc2dc; font-size:9px; font-weight:500; letter-spacing:.015em; line-height:1.3; white-space:normal; }
+.sidebar-brand-lockup { flex:1; }
 .sidebar-brand-row { display:flex; align-items:center; justify-content:space-between; }
 .sidebar-collapse-button { display:grid; width:28px; height:28px; place-items:center; border:1px solid #ffffff20; border-radius:7px; color:#cbd5e1; background:transparent; font-size:22px; line-height:1; }
 .sidebar-collapse-button:hover { color:#fff; background:#ffffff12; }
@@ -47,18 +53,24 @@
 .sidebar-collapsed .workspace-sidebar { width:var(--workspace-sidebar-collapsed); padding-inline:12px; }
 .sidebar-collapsed .workspace-main { margin-left:var(--workspace-sidebar-collapsed); }
 .sidebar-collapsed .sidebar-brand { padding-inline:8px; }
-.sidebar-collapsed .sidebar-brand-text,.sidebar-collapsed .sidebar-caption,.sidebar-collapsed .sidebar-group-title,.sidebar-collapsed .sidebar-link-label,.sidebar-collapsed .sidebar-footer-label { display:none; }
+.sidebar-collapsed .sidebar-brand-text,.sidebar-collapsed .sidebar-brand-lockup .brand-lockup-copy,.sidebar-collapsed .sidebar-caption,.sidebar-collapsed .sidebar-group-title,.sidebar-collapsed .sidebar-link-label,.sidebar-collapsed .sidebar-footer-label { display:none; }
 .sidebar-collapsed .sidebar-collapse-button { position:absolute; top:29px; right:7px; width:23px; height:25px; }
 .sidebar-collapsed .sidebar-nav-group { margin-top:28px; }
 .sidebar-collapsed .sidebar-link { justify-content:center; padding:0; }
 .sidebar-collapsed .sidebar-link-icon { font-size:18px; }
 .faculty-sidebar .sidebar-caption { margin-top:36px; }
+.faculty-sidebar .sidebar-nav-group { display:grid; justify-items:center; }
+.faculty-sidebar .sidebar-group-title { width:100%; text-align:center; }
+.faculty-sidebar .sidebar-link { width:46px; min-height:46px; justify-content:center; gap:0; margin:3px 0; padding:0; }
+.faculty-sidebar .sidebar-link-label { display:none; }
+.faculty-sidebar .sidebar-link-icon { width:22px; flex-basis:22px; }
+.faculty-sidebar .sidebar-link-icon svg { display:block; width:21px; height:21px; }
 @media (max-width:900px) {
   .workspace-sidebar { width:var(--workspace-sidebar-width); transform:translateX(-100%); box-shadow:12px 0 35px #0f172a20; }
   .workspace-main,.sidebar-collapsed .workspace-main { margin-left:0; }
   .mobile-sidebar-open .workspace-sidebar { transform:translateX(0); }
   .sidebar-collapsed .workspace-sidebar { width:var(--workspace-sidebar-width); padding-inline:14px; }
-  .sidebar-collapsed .sidebar-brand-text,.sidebar-collapsed .sidebar-caption,.sidebar-collapsed .sidebar-group-title,.sidebar-collapsed .sidebar-link-label,.sidebar-collapsed .sidebar-footer-label { display:initial; }
+  .sidebar-collapsed .sidebar-brand-text,.sidebar-collapsed .sidebar-brand-lockup .brand-lockup-copy,.sidebar-collapsed .sidebar-caption,.sidebar-collapsed .sidebar-group-title,.sidebar-collapsed .sidebar-link-label,.sidebar-collapsed .sidebar-footer-label { display:initial; }
   .sidebar-collapsed .sidebar-link { justify-content:flex-start; padding:0 11px; }
   .sidebar-collapsed .sidebar-collapse-button { display:none; }
   .sidebar-backdrop { position:fixed; inset:0; z-index:25; display:block; border:0; background:#0f172a70; }

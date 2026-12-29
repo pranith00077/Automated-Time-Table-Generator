@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import HTTPException
 from app.schemas.timetable import CandidatePlacementDiagnostic, SaveTimetableRequest, SessionBlockDiagnostic, TimetableEditEntry, UpdateSavedTimetableRequest, ValidationIssue
 from app.services.timetable_generation import _add_no_good_cut, _candidate_signature, _session_pair_analysis, _validate_generated_entries, generate_timetable_preview
-from app.services.timetable_persistence import get_saved_timetable, get_saved_timetable_edit_options, list_saved_timetables, save_timetable_run, update_saved_timetable_run
+from app.services.timetable_persistence import delete_saved_timetable_run, get_saved_timetable, get_saved_timetable_edit_options, list_saved_timetables, save_timetable_run, update_saved_timetable_run
 from app.services.timetable_validation import validate_timetable_inputs
 
 
@@ -74,18 +74,32 @@ class _Query:
 class _Client:
     def __init__(self, tables):
         self.tables = tables
+        for slot in self.tables.get("time_slots", []):
+            slot.setdefault("branch_id", BRANCH_ID)
         self.query_log = []
         self.tables.setdefault("timetable_runs", [])
         self.tables.setdefault("timetable_entries", [])
         self.tables.setdefault("timetable_generation_candidates", [])
 
     def table(self, name):
+        if name == "time_slots":
+            for slot in self.tables[name]:
+                slot.setdefault("branch_id", BRANCH_ID)
         return _Query(self.tables[name], name, self.query_log)
 
     def rpc(self, name, params):
         if getattr(self, "rpc_error", None):
             raise self.rpc_error
         self.rpc_name = name
+        if name == "delete_saved_timetable_run":
+            run_id = params["p_run_id"]
+            def execute_delete():
+                self.tables["timetable_entries"][:] = [
+                    row for row in self.tables["timetable_entries"] if row["timetable_run_id"] != run_id
+                ]
+                self.tables["timetable_runs"][:] = [row for row in self.tables["timetable_runs"] if row["id"] != run_id]
+                return type("Response", (), {"data": None})()
+            return type("Rpc", (), {"execute": lambda _self: execute_delete()})()
         self.rpc_payload = params["payload"]
         if name == "update_saved_timetable_run":
             run_id = params["p_run_id"]
@@ -141,7 +155,7 @@ def _fixture_client(section_name="DEMO-A"):
     return _Client({
         "class_sections": [{"id": SECTION_ID, "academic_year_id": YEAR_ID, "branch_id": BRANCH_ID, "year_of_study": 3, "semester_number": 1, "section_name": section_name, "student_count": 30, "fixed_classroom_id": None}],
         "academic_years": [{"id": YEAR_ID, "name": "2026-2027", "is_active": True}],
-        "branches": [{"id": BRANCH_ID, "code": "05", "name": "CSE"}],
+        "branches": [{"id": BRANCH_ID, "code": "DEMO", "name": "Demo branch"}],
         "subjects": [
             {"id": THEORY_ID, "subject_code": "T101", "subject_name": "Theory", "branch_id": BRANCH_ID, "year_of_study": 3, "semester_number": 1, "subject_type": "theory", "periods_per_week": 1, "consecutive_periods": 1, "is_active": True, "classroom_id": None},
             {"id": LAB_ID, "subject_code": "L101", "subject_name": "Lab", "branch_id": BRANCH_ID, "year_of_study": 3, "semester_number": 1, "subject_type": "lab", "periods_per_week": 2, "consecutive_periods": 2, "is_active": True, "classroom_id": LAB_ROOM_ID},
@@ -156,12 +170,12 @@ def _fixture_client(section_name="DEMO-A"):
             {"id": LAB_ROOM_ID, "room_code": "L1", "room_name": "Lab", "room_type": "lab", "capacity": 40, "is_active": True},
         ],
         "time_slots": [
-            {"id": f"a0000000-0000-4000-8000-00000000000{period}", "day_of_week": 1, "period_number": period, "start_time": f"{8 + period:02d}:00", "end_time": f"{9 + period:02d}:00", "is_break": False, "is_demo": True}
+            {"id": f"a0000000-0000-4000-8000-00000000000{period}", "branch_id": BRANCH_ID, "day_of_week": 1, "period_number": period, "start_time": f"{8 + period:02d}:00", "end_time": f"{9 + period:02d}:00", "is_break": False, "is_demo": True}
             for period in (1, 2, 3)
         ] + [
-            {"id": f"b0000000-0000-4000-8000-00000000000{period}", "day_of_week": 1, "period_number": period, "start_time": f"{8 + period:02d}:00", "end_time": f"{9 + period:02d}:00", "is_break": False, "is_demo": False}
+            {"id": f"b0000000-0000-4000-8000-00000000000{period}", "branch_id": BRANCH_ID, "day_of_week": 1, "period_number": period, "start_time": f"{8 + period:02d}:00", "end_time": f"{9 + period:02d}:00", "is_break": False, "is_demo": False}
             for period in (1, 2, 3)
-        ] + [{"id": "c0000000-0000-4000-8000-000000000004", "day_of_week": 1, "period_number": 4, "start_time": "12:00", "end_time": "13:00", "is_break": True, "is_demo": False}],
+        ] + [{"id": "c0000000-0000-4000-8000-000000000004", "branch_id": BRANCH_ID, "day_of_week": 1, "period_number": 4, "start_time": "12:00", "end_time": "13:00", "is_break": True, "is_demo": False}],
     })
 
 
@@ -187,17 +201,59 @@ def _two_section_client():
 
 
 class TimetableGenerationTests(unittest.TestCase):
-    def test_cse_and_mechanical_use_the_same_global_seven_period_schedule_without_slot_branch_id(self):
+    def test_delete_saved_timetable_removes_selected_run_and_entries(self):
+        other_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        client = _Client({
+            "timetable_runs": [
+                {"id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "save_request_id": "save-a"},
+                {"id": other_id, "save_request_id": "save-b"},
+            ],
+            "timetable_entries": [
+                {"id": "entry-a", "timetable_run_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"},
+                {"id": "entry-b", "timetable_run_id": other_id},
+            ],
+        })
+        delete_saved_timetable_run(client, UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"))
+        self.assertEqual([row["id"] for row in client.tables["timetable_runs"]], [other_id])
+        self.assertEqual([row["id"] for row in client.tables["timetable_entries"]], ["entry-b"])
+        self.assertEqual(client.rpc_name, "delete_saved_timetable_run")
+
+    def test_delete_saved_timetable_reports_database_failure(self):
+        client = _Client({})
+        client.rpc_error = RuntimeError("database unavailable")
+        with self.assertRaises(HTTPException) as caught:
+            delete_saved_timetable_run(client, UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"))
+        self.assertEqual(caught.exception.status_code, 503)
+
+    def test_cse_six_and_mechanical_seven_period_schedules_are_isolated_for_validation_and_generation(self):
         client = _fixture_client()
+        client.tables["branches"][0].update({"code": "05", "name": "CSE"})
         mechanical_branch_id = "88888888-8888-4888-8888-888888888888"
         mechanical_section_id = "66666666-6666-4666-8666-666666666666"
         client.tables["branches"].append({"id": mechanical_branch_id, "code": "ME", "name": "Mechanical"})
         client.tables["class_sections"].append({
             "id": mechanical_section_id, "academic_year_id": YEAR_ID, "branch_id": mechanical_branch_id,
             "year_of_study": 3, "semester_number": 1, "section_name": "ME-A", "student_count": 30,
+            "fixed_classroom_id": CLASSROOM_ID,
         })
+        client.tables["class_sections"][0]["fixed_classroom_id"] = CLASSROOM_ID
+        mechanical_subject_ids = {row["id"]: str(UUID(int=UUID(row["id"]).int + 1_000_000)) for row in client.tables["subjects"]}
+        client.tables["subjects"].extend([
+            {**row, "id": mechanical_subject_ids[row["id"]], "branch_id": mechanical_branch_id}
+            for row in list(client.tables["subjects"])
+        ])
+        client.tables["faculty_branches"].append({"faculty_id": FACULTY_ID, "branch_id": mechanical_branch_id})
+        client.tables["faculty_subjects"].extend([
+            {"faculty_id": FACULTY_ID, "subject_id": mechanical_id}
+            for mechanical_id in mechanical_subject_ids.values()
+        ])
         client.tables["time_slots"] = [
-            {"id": f"global-{period}", "day_of_week": 1,
+            {"id": f"cse-{period}", "branch_id": BRANCH_ID, "day_of_week": 1,
+             "slot_order": period, "period_number": period, "start_time": f"{8 + period:02d}:00",
+             "end_time": f"{9 + period:02d}:00", "is_break": False, "is_enabled": True, "is_demo": False}
+            for period in range(1, 7)
+        ] + [
+            {"id": f"me-{period}", "branch_id": mechanical_branch_id, "day_of_week": 1,
              "slot_order": period, "period_number": period, "start_time": f"{8 + period:02d}:00",
              "end_time": f"{9 + period:02d}:00", "is_break": False, "is_enabled": True, "is_demo": False}
             for period in range(1, 8)
@@ -206,12 +262,29 @@ class TimetableGenerationTests(unittest.TestCase):
         cse = validate_timetable_inputs(client, [UUID(SECTION_ID)], UUID(BRANCH_ID))
         mechanical = validate_timetable_inputs(client, [UUID(mechanical_section_id)], UUID(mechanical_branch_id))
 
-        self.assertEqual(cse.summary.available_teaching_slots, 7)
+        self.assertEqual(cse.summary.available_teaching_slots, 6)
         self.assertEqual(mechanical.summary.available_teaching_slots, 7)
+        client.tables["time_slots"].append({
+            "id": "77777777-7777-4777-8777-777777777777", "branch_id": BRANCH_ID,
+            "day_of_week": 1, "slot_order": 7, "period_number": 7,
+            "start_time": "15:00", "end_time": "16:00", "is_break": False,
+            "is_enabled": True, "is_demo": False,
+        })
+        over_limit_cse = validate_timetable_inputs(client, [UUID(SECTION_ID)], UUID(BRANCH_ID))
+        self.assertFalse(over_limit_cse.ready)
+        self.assertTrue(any(issue.code == "branch_teaching_period_count" for issue in over_limit_cse.errors))
+        client.tables["time_slots"].pop()
         schedule_queries = [query for query in client.query_log if query.table_name == "time_slots"]
-        self.assertEqual(len(schedule_queries), 2)
-        self.assertTrue(all("branch_id" not in (query.columns or "") for query in schedule_queries))
-        self.assertTrue(all(all(column != "branch_id" for column, _value in query.filters) for query in schedule_queries))
+        self.assertEqual(len(schedule_queries), 3)
+        self.assertTrue(all("branch_id" in (query.columns or "") for query in schedule_queries))
+        self.assertTrue(all(any(column == "branch_id" for column, _value in query.filters) for query in schedule_queries))
+
+        cse_generation = generate_timetable_preview(client, UUID(YEAR_ID), [UUID(SECTION_ID)], UUID(BRANCH_ID))
+        mechanical_generation = generate_timetable_preview(client, UUID(YEAR_ID), [UUID(mechanical_section_id)], UUID(mechanical_branch_id))
+        self.assertIn(cse_generation.status, {"OPTIMAL", "FEASIBLE"})
+        self.assertIn(mechanical_generation.status, {"OPTIMAL", "FEASIBLE"})
+        self.assertLessEqual(max(entry.period_number for entry in cse_generation.entries), 6)
+        self.assertLessEqual(max(entry.period_number for entry in mechanical_generation.entries), 7)
 
     def _saved_edit_case(self, include_fixed=False):
         client = _fixture_client()

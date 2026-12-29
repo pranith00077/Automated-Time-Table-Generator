@@ -1,4 +1,5 @@
 import { buildTimetableColumns } from './timetableColumns.js'
+import { BRAND_NAME, BRAND_SUBTITLE } from '../branding.js'
 import { sectionActivityLabel } from './sectionActivity.js'
 
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
@@ -30,7 +31,7 @@ function cellForEntry(entry) {
     title: entryLabel(entry),
     faculty: isActivity ? '' : entry.faculty_name ? `Faculty: ${entry.faculty_name}` : '',
     classroom: isActivity ? '' : entry.room_name || entry.room_code ? `Room: ${entry.room_name || entry.room_code}` : '',
-    periodRange: count > 1 ? `P${entry.period_number}-P${last}` : '',
+    periodRange: count > 1 ? `Class ${entry.period_number}-Class ${last}` : '',
     activityType: isActivity ? entry.activity_type : 'normal',
   }
 }
@@ -63,7 +64,7 @@ function columnsForConfiguredBlocks(columns, blocksPerDay) {
     .map((column) => Number(column.period_number)))
   for (let period = 1; period <= blocksPerDay; period += 1) {
     if (!teachingPeriods.has(period)) {
-      throw new Error(`Saved timetable period data is incomplete: configured period P${period} is missing.`)
+      throw new Error(`Saved timetable class data is incomplete: configured class ${period} is missing.`)
     }
   }
   return columns.filter((column) => column.is_break === true || column.isBreak === true
@@ -80,11 +81,11 @@ export function prepareSavedTimetablePdf(run, { collegeName = '', columns: previ
   const sourceColumns = Array.isArray(previewColumns)
     ? previewColumns
     : buildTimetableColumns(run.teaching_slots || [], run.break_slots || [])
-  if (sourceColumns.length === 0) throw new Error('Period details are unavailable for this saved timetable.')
+  if (sourceColumns.length === 0) throw new Error('Class details are unavailable for this saved timetable.')
   const blocksPerDay = Number.isInteger(suppliedBlocksPerDay) && suppliedBlocksPerDay > 0
     ? suppliedBlocksPerDay
     : configuredBlocksPerDay(run.teaching_slots)
-  if (blocksPerDay === 0) throw new Error('Teaching period details are unavailable for this saved timetable.')
+  if (blocksPerDay === 0) throw new Error('Teaching class details are unavailable for this saved timetable.')
   const columns = columnsForConfiguredBlocks(sourceColumns, blocksPerDay)
 
   const sections = run.sections.map((section) => {
@@ -134,7 +135,7 @@ export function prepareSavedTimetablePdf(run, { collegeName = '', columns: previ
       yearOfStudy: section.year_of_study,
       semester: section.semester_number,
       columns: columns.map((column) => ({
-        label: column.is_break ? 'BREAK' : `P${column.period_number}`,
+        label: column.is_break ? 'BREAK' : `Class ${column.period_number}`,
         timing: timeRange(column),
         isBreak: column.is_break === true,
       })),
@@ -332,8 +333,11 @@ function addPageHeading(doc, prepared, section, pageWidth) {
   if (prepared.collegeName) {
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(14)
-    doc.text(pdfText(prepared.collegeName), pageWidth / 2, headingY, { align: 'center', maxWidth: pageWidth - MARGIN * 2 })
-    headingY += 6
+    doc.text(pdfText(prepared.collegeName), pageWidth / 2, 8, { align: 'center', maxWidth: pageWidth - MARGIN * 2 })
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(7)
+    doc.text(BRAND_SUBTITLE, pageWidth / 2, 12.5, { align: 'center', maxWidth: pageWidth - MARGIN * 2 })
+    headingY = 18
   }
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(12)
@@ -462,7 +466,7 @@ export async function createSavedTimetablePdfDocument(run, options = {}) {
 }
 
 export async function downloadSavedTimetablePdf(run, {
-  collegeName = import.meta.env?.VITE_COLLEGE_NAME || '',
+  collegeName = import.meta.env?.VITE_COLLEGE_NAME || BRAND_NAME,
   isCurrent = () => true,
   columns = null,
   blocksPerDay = null,
@@ -473,7 +477,7 @@ export async function downloadSavedTimetablePdf(run, {
   if (!isCurrent()) throw new Error('The selected branch changed while the PDF was being prepared. Reopen its timetable and try again.')
   const firstSectionColumns = prepared.sections[0]?.columns || []
   const pdfPages = doc.internal.pages.slice(1)
-  const p7TextPages = pdfPages.flatMap((page, index) => page.join('\n').includes('(P7) Tj') ? [index + 1] : [])
+  const p7TextPages = pdfPages.flatMap((page, index) => page.join('\n').includes('(Class 7) Tj') ? [index + 1] : [])
   const diagnosticReport = {
     captured_at: new Date().toISOString(),
     branch: diagnosticContext.branch || null,
@@ -486,15 +490,15 @@ export async function downloadSavedTimetablePdf(run, {
       teaching_slots: run?.teaching_slots || [],
       break_slots: run?.break_slots || [],
     },
-    preview_period_headers: (columns || []).map((column) => column.is_break === true ? 'BREAK' : `P${column.period_number}`),
-    pdf_generator_input_period_headers: (columns || []).map((column) => column.is_break === true ? 'BREAK' : `P${column.period_number}`),
+    preview_period_headers: (columns || []).map((column) => column.is_break === true ? 'BREAK' : `Class ${column.period_number}`),
+    pdf_generator_input_period_headers: (columns || []).map((column) => column.is_break === true ? 'BREAK' : `Class ${column.period_number}`),
     configured_teaching_period_count: prepared.blocksPerDay,
     period_headers_after_pdf_filtering: firstSectionColumns.map((column) => column.label),
     pdf_table_column_count: firstSectionColumns.length,
-    pdf_table_teaching_period_column_count: firstSectionColumns.filter((column) => column.label.startsWith('P')).length,
+    pdf_table_teaching_period_column_count: firstSectionColumns.filter((column) => column.label.startsWith('Class ')).length,
     pdf_page_count: doc.getNumberOfPages(),
     pages: pageLayouts,
-    p7_included_in_final_pdf_layout: pageLayouts.some((page) => page.columnLabels.includes('P7')),
+    p7_included_in_final_pdf_layout: pageLayouts.some((page) => page.columnLabels.includes('Class 7')),
     p7_header_text_in_pdf_document: p7TextPages.length > 0,
     p7_header_pages: p7TextPages,
   }

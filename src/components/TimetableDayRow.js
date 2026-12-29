@@ -31,14 +31,14 @@ function cellContent(entry, span) {
   }
   if (span > 1) {
     const finalPeriod = entry.period_number + span - 1
-    children.push(createElement('em', { key: 'period-range' }, `P${entry.period_number}–P${finalPeriod}`))
+    children.push(createElement('em', { key: 'period-range' }, `Class ${entry.period_number}–Class ${finalPeriod}`))
   }
   return children
 }
 
-export function TimetableDayRow({ day, dayNumber, sectionId, entries, periods, renderEntryContent = null }) {
+export function TimetableDayRow({ day, dayNumber, sectionId = null, entries, periods, renderEntryContent = null, getEntryClassName = null }) {
   const dayEntries = entries
-    .filter((entry) => entry.section_id === sectionId && entry.day_of_week === dayNumber)
+    .filter((entry) => (sectionId == null || entry.section_id === sectionId) && entry.day_of_week === dayNumber)
   const cells = [createElement('th', { key: 'day', scope: 'row' }, day)]
 
   for (let index = 0; index < periods.length;) {
@@ -63,13 +63,15 @@ export function TimetableDayRow({ day, dayNumber, sectionId, entries, periods, r
     if (entry && offset === 0) {
       const finalPeriod = entry.period_number + Math.max(1, Number(entry.period_count) || 1)
       let nextIndex = index + 1
+      let previousPeriodNumber = period.period_number
       while (nextIndex < periods.length) {
         const next = periods[nextIndex]
         const nextDaySlot = slotForDay(next, dayNumber)
         if (next.is_break && nextDaySlot) break
         if (!next.is_break && next.period_number >= finalPeriod) break
-        if (!next.is_break && (!nextDaySlot || entryAtPeriod(dayEntries, next.period_number) !== entry)) break
+        if (!next.is_break && (next.period_number !== previousPeriodNumber + 1 || !nextDaySlot || entryAtPeriod(dayEntries, next.period_number) !== entry)) break
         span += 1
+        if (!next.is_break) previousPeriodNumber = next.period_number
         nextIndex += 1
       }
     }
@@ -78,10 +80,11 @@ export function TimetableDayRow({ day, dayNumber, sectionId, entries, periods, r
     const classes = [entry ? 'scheduled' : '', entry && offset > 0 ? 'scheduled-continuation' : '', activityLabel ? `activity-${activityType}` : '', span > 1 ? 'merged' : '']
       .filter(Boolean)
       .join(' ')
+    const customClassName = entry && typeof getEntryClassName === 'function' ? getEntryClassName(entry) : ''
 
     cells.push(createElement('td', {
       key: `teaching-${period.period_number}`,
-      className: classes,
+      className: [classes, customClassName].filter(Boolean).join(' '),
       colSpan: span > 1 ? span : undefined,
       'data-period-start': period.period_number,
       'data-start-time': daySlot?.start_time,

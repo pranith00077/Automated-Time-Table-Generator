@@ -69,6 +69,7 @@ async function savedTimetableRequest(path, options = {}) {
     },
     ...(options.body ? { body: JSON.stringify(options.body) } : {}),
   })
+  if (response.status === 204) return null
   let result
   try {
     result = await response.json()
@@ -127,6 +128,10 @@ export function deleteFacultyIdentityMapping(mappingId) {
 
 export function getSavedTimetables(branchId) {
   return savedTimetableRequest(`/api/timetable/saved?branch_id=${encodeURIComponent(branchId)}`)
+}
+
+export function deleteSavedTimetable(runId) {
+  return savedTimetableRequest(`/api/timetable/saved/${encodeURIComponent(runId)}`, { method: 'DELETE' })
 }
 
 export function getDashboardSummary() {

@@ -1,4 +1,5 @@
 import { buildTimetableColumns } from './timetableColumns.js'
+import { BRAND_SUBTITLE } from '../branding.js'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const MARGIN = 5
@@ -12,7 +13,7 @@ const BREAK_FONT = 9.5
 export function prepareFacultyTimetablePdf(data, { collegeName = '' } = {}) {
   if (!data?.academic_year || !data?.faculty) throw new Error('Select an academic year and faculty member first.')
   const columns = buildTimetableColumns((data.periods || []).filter((slot) => !slot.is_break), (data.periods || []).filter((slot) => slot.is_break))
-  if (!columns.length) throw new Error('Period details are unavailable for this saved timetable.')
+  if (!columns.length) throw new Error('Class details are unavailable for this saved timetable.')
   const conflictIds = new Set((data.conflicts || []).flatMap((conflict) => [conflict.first_entry_id, conflict.second_entry_id]))
   const entries = (data.entries || []).map((entry) => ({ ...entry, hasConflict: conflictIds.has(entry.id) }))
   const entryByCell = new Map()
@@ -25,7 +26,7 @@ export function prepareFacultyTimetablePdf(data, { collegeName = '' } = {}) {
     collegeName: String(collegeName || '').trim(),
     academicYear: data.academic_year.name || 'Academic year unavailable',
     facultyName: data.faculty.full_name || 'Faculty',
-    columns: columns.map((column) => ({ ...column, label: column.is_break ? 'BREAK' : `Period ${column.period_number}` })),
+    columns: columns.map((column) => ({ ...column, label: column.is_break ? 'BREAK' : `Class ${column.period_number}` })),
     rows: DAYS.slice(0, Math.max(6, ...columns.map((column) => Number(column.day_of_week) || 0))).map((day, index) => ({
       day, dayNumber: index + 1,
       cells: columns.map((column) => {
@@ -56,7 +57,7 @@ function cellLines(doc, cell, width, subjectFont) {
     [cell.branch_name, cell.section_name].filter(Boolean).join(' / '),
     cell.classroom ? `Room ${cell.classroom}` : '',
     `${cell.start_time || ''}-${cell.end_time || ''}`,
-    Number(cell.period_count) > 1 ? `${cell.period_count} periods` : '',
+    Number(cell.period_count) > 1 ? `${cell.period_count} classes` : '',
     cell.hasConflict ? 'SCHEDULING CONFLICT' : '',
   ].filter(Boolean).flatMap((value) => wrap(doc, value, detailFont, contentWidth, value === 'SCHEDULING CONFLICT'))
   return [
@@ -116,6 +117,9 @@ function drawHeading(doc, prepared, pageWidth) {
   if (prepared.collegeName) {
     doc.setFontSize(fitHeading(prepared.collegeName, 9.5))
     doc.text(prepared.collegeName, MARGIN, 7)
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(6.5)
+    doc.text(BRAND_SUBTITLE, MARGIN, 10.5, { maxWidth: pageWidth - MARGIN * 2 })
   }
   doc.setFont('helvetica', 'bold'); doc.setFontSize(TITLE_FONT)
   doc.text('Faculty Weekly Timetable', pageWidth / 2, 15, { align: 'center', maxWidth: pageWidth - MARGIN * 2 })
@@ -138,7 +142,7 @@ function drawPage(doc, prepared, columns, layout, pageWidth, pageHeight) {
   columns.forEach((column) => {
     drawBox(doc, x, tableTop, column.width, headerHeight, column.is_break ? [226, 232, 240] : [241, 245, 249])
     doc.setFont('helvetica', 'bold'); doc.setFontSize(column.is_break ? BREAK_FONT : PERIOD_FONT)
-    doc.text(column.is_break ? 'BREAK' : `P${column.period_number}`, x + column.width / 2, tableTop + 5.3, { align: 'center', maxWidth: column.width - 1.5 })
+    doc.text(column.is_break ? 'BREAK' : `Class ${column.period_number}`, x + column.width / 2, tableTop + 5.3, { align: 'center', maxWidth: column.width - 1.5 })
     if (column.start_time || column.end_time) {
       doc.setFont('helvetica', 'normal'); doc.setFontSize(6.7)
       doc.text(`${column.start_time || ''}-${column.end_time || ''}`, x + column.width / 2, tableTop + 10, { align: 'center', maxWidth: column.width - 1.5 })
