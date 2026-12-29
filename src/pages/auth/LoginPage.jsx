@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext.jsx'
+import { BrandLockup } from '../../components/BrandLockup.jsx'
 
 function LoginPage() {
   const { isAuthenticated, isLoading, login, role } = useAuth()
@@ -12,7 +13,7 @@ function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false)
 
   if (isLoading) {
-    return <main className="auth-page"><p role="status">Checking session…</p></main>
+    return <main className="auth-page"><section className="auth-card auth-loading-card"><BrandLockup className="auth-brand-lockup" /><p role="status">Checking session…</p></section></main>
   }
 
   if (isAuthenticated) {
@@ -38,7 +39,7 @@ function LoginPage() {
   return (
     <main className="auth-page">
       <section className="auth-card" aria-labelledby="login-title">
-        <p className="eyebrow">College Timetable Generator</p>
+        <BrandLockup className="auth-brand-lockup" />
         <h1 id="login-title">Sign in</h1>
         <p className="auth-description">Sign in with your administrator account or your mapped faculty account.</p>
         <form className="auth-form" onSubmit={handleSubmit}>

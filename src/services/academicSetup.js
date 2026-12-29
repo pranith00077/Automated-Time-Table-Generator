@@ -10,13 +10,14 @@ function isMissingDemoColumn(error) {
   return error?.code === '42703' || /is_demo|column.*does not exist/i.test(error?.message ?? '')
 }
 
-async function getRegularTimeSlots(client = supabase) {
-  const isolated = await client.from('time_slots').select('*').eq('is_demo', false).order('day_of_week').order('slot_order')
-  if (!isolated.error) return isolated.data ?? []
-  if (!isMissingDemoColumn(isolated.error)) throw new Error(isolated.error.message)
-  const legacy = await client.from('time_slots').select('*').order('day_of_week').order('slot_order')
-  if (legacy.error) throw new Error(legacy.error.message)
-  return legacy.data ?? []
+async function getRegularTimeSlots(selectedBranchId, client = supabase) {
+  if (!selectedBranchId) return []
+  const result = await client.from('time_slots').select('*')
+    .eq('branch_id', selectedBranchId)
+    .eq('is_demo', false)
+    .order('day_of_week').order('slot_order')
+  if (result.error) throw new Error(result.error.message)
+  return result.data ?? []
 }
 
 export async function getAcademicSetupData(selectedBranchId, client = supabase) {
@@ -26,7 +27,7 @@ export async function getAcademicSetupData(selectedBranchId, client = supabase) 
     client.from('academic_years').select('*').order('start_date', { ascending: false }),
     client.from('branches').select('*').order('code'),
     scopedSectionQuery ?? Promise.resolve({ data: [], error: null }),
-    getRegularTimeSlots(client),
+    getRegularTimeSlots(selectedBranchId, client),
   ])
 
   results.slice(0, 3).forEach(throwIfError)
@@ -119,7 +120,8 @@ export async function deleteClassSection(id, selectedBranchId, client = supabase
   return deleteBranchRecord(client, 'class_sections', id, selectedBranchId, 'class section')
 }
 
-export async function saveTimeSlots(days, daySlots, client = supabase) {
+export async function saveTimeSlots(branchId, days, daySlots, client = supabase) {
+  if (!branchId) throw new Error('Select a branch before saving its schedule.')
   const normalizedDays = [...new Set(days.map(Number))].sort((a, b) => a - b)
   if (normalizedDays.length === 0 || normalizedDays.some((day) => !Number.isInteger(day) || day < 1 || day > 6)) {
     throw new Error('Select at least one valid working day from Monday through Saturday.')
@@ -138,19 +140,20 @@ export async function saveTimeSlots(days, daySlots, client = supabase) {
         || (!period.is_break && Number(period.period_number) !== ++teachingCount)
         || (period.is_break && period.is_enabled !== false && previousEnd !== null && start < previousEnd)
         || (!period.is_break && previousEnd !== null && start < previousEnd)) {
-        throw new Error(`Day ${day} needs sequential slots and teaching periods, valid times, and no overlap between enabled slots.`)
+        throw new Error(`Day ${day} needs sequential slots and teaching classes, valid times, and no overlap between enabled slots.`)
       }
       if (!period.is_break || period.is_enabled !== false) previousEnd = end
     }
-    if (teachingCount !== 7) {
-      throw new Error(`Day ${day} must have exactly seven teaching periods. Break blocks do not count as teaching periods.`)
+    if (teachingCount < 1 || teachingCount > 12) {
+      throw new Error(`Day ${day} must have between one and twelve teaching classes. Break blocks do not count as teaching classes.`)
     }
   }
   if (slotsByDay.size !== normalizedDays.length || [...slotsByDay.values()].some((items) => !items.some((period) => !period.is_break))) {
-    throw new Error('Mark at least one time block as a teaching period before saving the schedule.')
+    throw new Error('Mark at least one time block as a teaching class before saving the schedule.')
   }
 
   const { error: saveError } = await client.rpc('save_day_specific_time_slots', {
+    p_branch_id: branchId,
     p_day_periods: slots.map((period) => ({
       day_of_week: period.day_of_week,
       slot_order: period.slot_order,
@@ -165,6 +168,7 @@ export async function saveTimeSlots(days, daySlots, client = supabase) {
 
   const { data: saved, error: verifyError } = await client.from('time_slots')
     .select('day_of_week, slot_order, period_number, start_time, end_time, is_break, is_enabled, is_demo')
+    .eq('branch_id', branchId)
     .eq('is_demo', false)
     .order('day_of_week').order('slot_order')
   if (verifyError) throw new Error(`Schedule was submitted, but saved time slots could not be verified: ${verifyError.message}`)

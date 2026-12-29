@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ActionIconButton } from '../../components/ActionIconButton.jsx'
 import {
   deleteAcademicYear,
   deleteBranch,
@@ -32,9 +33,6 @@ const EMPTY_SECTION = {
   academic_year_id: '', year_of_study: '1', semester_number: '1',
   section_name: '', student_count: '0',
 }
-
-const HOURS_12 = Array.from({ length: 12 }, (_, index) => String(index + 1).padStart(2, '0'))
-const MINUTES = Array.from({ length: 60 }, (_, index) => String(index).padStart(2, '0'))
 
 function blankTimeParts() {
   return { hour: '', minute: '', meridiem: '' }
@@ -83,15 +81,22 @@ function TimePicker({ label, value, onChange }) {
     onChange({ ...value, [part]: nextValue })
   }
 
+  function navigateOnEnter(event) {
+    if (event.key !== 'Enter') return
+    event.preventDefault()
+    const fields = [...(event.currentTarget.form?.querySelectorAll('[data-time-part]') ?? [])]
+    const next = fields[fields.indexOf(event.currentTarget) + 1]
+    next?.focus()
+  }
+
+  const hourInvalid = value.hour !== '' && (!/^\d+$/.test(value.hour) || Number(value.hour) < 1 || Number(value.hour) > 12)
+  const minuteInvalid = value.minute !== '' && (!/^\d+$/.test(value.minute) || Number(value.minute) < 0 || Number(value.minute) > 59)
+
   return <div className="time-picker" role="group" aria-label={label}>
-    <select aria-label={`${label} hour`} value={value.hour} onChange={(event) => update('hour', event.target.value)}>
-      <option value="">Hour</option>{HOURS_12.map((hour) => <option value={hour} key={hour}>{hour}</option>)}
-    </select>
+    <input type="number" inputMode="numeric" min="1" max="12" step="1" data-time-part="hour" aria-label={`${label} hour`} aria-invalid={hourInvalid} placeholder="HH" value={value.hour} onChange={(event) => update('hour', event.target.value)} onKeyDown={navigateOnEnter} />
     <span className="time-picker-colon" aria-hidden="true">:</span>
-    <select aria-label={`${label} minute`} value={value.minute} onChange={(event) => update('minute', event.target.value)}>
-      <option value="">Min</option>{MINUTES.map((minute) => <option value={minute} key={minute}>{minute}</option>)}
-    </select>
-    <select aria-label={`${label} AM or PM`} value={value.meridiem} onChange={(event) => update('meridiem', event.target.value)}>
+    <input type="number" inputMode="numeric" min="0" max="59" step="1" data-time-part="minute" aria-label={`${label} minute`} aria-invalid={minuteInvalid} placeholder="MM" value={value.minute} onChange={(event) => update('minute', event.target.value)} onKeyDown={navigateOnEnter} />
+    <select data-time-part="meridiem" aria-label={`${label} AM or PM`} value={value.meridiem} onChange={(event) => update('meridiem', event.target.value)} onKeyDown={navigateOnEnter}>
       <option value="">AM/PM</option><option value="AM">AM</option><option value="PM">PM</option>
     </select>
   </div>
@@ -310,11 +315,11 @@ function AcademicPage() {
       !selectedDays.has(slot.day_of_week) || slot.period_number > draftPeriods.length
     )).length
     if (obsoleteCount > 0 && !window.confirm(
-      `Saving this schedule will remove ${obsoleteCount} existing time slot${obsoleteCount === 1 ? '' : 's'} outside the selected days and period count. Continue?`,
+      `Saving this schedule will remove ${obsoleteCount} existing time slot${obsoleteCount === 1 ? '' : 's'} outside the selected days and class count. Continue?`,
     )) return
 
     await perform(
-      () => saveTimeSlots(workingDays, buildDaySpecificSlots(workingDays, normalizedPeriods, breakEnabledByDay)),
+      () => saveTimeSlots(selectedBranchId, workingDays, buildDaySpecificSlots(workingDays, normalizedPeriods, breakEnabledByDay)),
       'Working days and time blocks saved.',
     )
   }
@@ -386,8 +391,8 @@ function AcademicPage() {
             <tbody>{data.academicYears.map((year) => <tr key={year.id}>
               <td>{year.name}</td><td>{year.regulation || '—'}</td><td>{year.start_date} – {year.end_date}</td>
               <td><span className={year.is_active ? 'status-pill active' : 'status-pill'}>{year.is_active ? 'Active' : 'Inactive'}</span></td>
-              <td className="row-actions"><button type="button" className="text-button" onClick={() => startEditYear(year)}>Edit</button>
-                <button type="button" className="text-button danger" disabled={isSaving} onClick={() => window.confirm(`Delete academic year ${year.name}?`) && perform(() => deleteAcademicYear(year.id), 'Academic year deleted.')}>Delete</button></td>
+              <td className="row-actions"><ActionIconButton action="edit" label={`Edit academic year ${year.name}`} onClick={() => startEditYear(year)} />
+                <ActionIconButton action="delete" label={`Delete academic year ${year.name}`} disabled={isSaving} onClick={() => window.confirm(`Delete academic year ${year.name}?`) && perform(() => deleteAcademicYear(year.id), 'Academic year deleted.')} /></td>
             </tr>)}
             {data.academicYears.length === 0 && <tr><td colSpan="5" className="empty-cell">No academic years found.</td></tr>}</tbody>
           </table>
@@ -404,8 +409,8 @@ function AcademicPage() {
         </form>
         <div className="table-wrap"><table><thead><tr><th>Code</th><th>Branch name</th><th>Actions</th></tr></thead><tbody>
           {data.branches.map((branch) => <tr key={branch.id}><td><strong>{branch.code}</strong></td><td>{branch.name}</td><td className="row-actions">
-            <button type="button" className="text-button" onClick={() => startEditBranch(branch)}>Edit</button>
-            <button type="button" className="text-button danger" disabled={isSaving} onClick={() => window.confirm(`Delete branch ${branch.code}?`) && perform(() => deleteBranch(branch.id), 'Branch deleted.')}>Delete</button>
+            <ActionIconButton action="edit" label={`Edit branch ${branch.code}`} onClick={() => startEditBranch(branch)} />
+            <ActionIconButton action="delete" label={`Delete branch ${branch.code}`} disabled={isSaving} onClick={() => window.confirm(`Delete branch ${branch.code}?`) && perform(() => deleteBranch(branch.id), 'Branch deleted.')} />
           </td></tr>)}
           {data.branches.length === 0 && <tr><td colSpan="3" className="empty-cell">No branches found.</td></tr>}
         </tbody></table></div>
@@ -433,34 +438,35 @@ function AcademicPage() {
             <td>{branchById.get(section.branch_id)?.code ?? 'Unavailable'}</td>
             <td>{section.year_of_study}{section.year_of_study === 1 ? 'st' : section.year_of_study === 2 ? 'nd' : section.year_of_study === 3 ? 'rd' : 'th'} year · Semester {section.semester_number}</td>
             <td>{section.section_name}</td><td>{section.student_count}</td>
-            <td className="row-actions"><button type="button" className="text-button" onClick={() => startEditSection(section)}>Edit</button>
-              <button type="button" className="text-button danger" disabled={isSaving} onClick={() => window.confirm(`Delete section ${section.section_name}?`) && perform(() => deleteClassSection(section.id, selectedBranchId), 'Class section deleted.')}>Delete</button></td>
+            <td className="row-actions"><ActionIconButton action="edit" label={`Edit section ${section.section_name}`} onClick={() => startEditSection(section)} />
+              <ActionIconButton action="delete" label={`Delete section ${section.section_name}`} disabled={isSaving} onClick={() => window.confirm(`Delete section ${section.section_name}?`) && perform(() => deleteClassSection(section.id, selectedBranchId), 'Class section deleted.')} /></td>
           </tr>)}
           {data.classSections.length === 0 && <tr><td colSpan="6" className="empty-cell">No class sections found.</td></tr>}
         </tbody></table></div>
       </section>
 
       <section className="setup-card" aria-labelledby="schedule-title">
-        <div className="section-heading"><div><h2 id="schedule-title">Working days and periods</h2><p>Configure teaching periods and each break independently for every selected day.</p></div></div>
+        <div className="section-heading"><div><h2 id="schedule-title">Working days and classes</h2><p>Configure teaching classes and each break independently for every selected day.</p></div></div>
         <form className="setup-form schedule-form" onSubmit={submitSchedule}>
           <fieldset className="day-picker"><legend>Working days</legend><div className="day-options">
             {WEEKDAYS.map((day) => <label className="day-option" key={day.value}><input type="checkbox" checked={workingDays.includes(day.value)} onChange={(event) => setWorkingDays((current) => event.target.checked ? [...current, day.value].sort() : current.filter((value) => value !== day.value))} />{day.label}</label>)}
           </div></fieldset>
           <label className="period-count">Time blocks per day<input type="number" min="1" max="15" step="1" value={periodCountInput} onChange={(event) => setPeriodCountInput(event.target.value)} onBlur={applyPeriodCountInput} required /></label>
-          <p className="schedule-help">Configure the same global schedule for every branch: each working day must have exactly seven teaching periods. Break blocks do not count as teaching periods. A disabled break keeps its place and shifts later periods earlier by its duration.</p>
+          <p className="schedule-help">Configure the same global schedule for every branch: each working day must have exactly seven teaching classes. Break blocks do not count as teaching classes. A disabled break keeps its place and shifts later classes earlier by its duration.</p>
           <div className="table-wrap schedule-table-wrap"><table className="period-table"><thead><tr><th>Block</th><th>Start time</th><th>End time</th><th>Break block</th><th>Break days</th></tr></thead><tbody>
-            {numberedPeriods.map((period, index) => <tr key={period.slot_order}><td>{period.is_break ? 'Break' : `Period ${period.period_number}`}</td>
-              <td><TimePicker label={`${period.is_break ? `Break ${period.slot_order}` : `Period ${period.period_number}`} start time`} value={period.start_time} onChange={(value) => updatePeriod(index, { start_time: value })} /></td>
-              <td><TimePicker label={`${period.is_break ? `Break ${period.slot_order}` : `Period ${period.period_number}`} end time`} value={period.end_time} onChange={(value) => updatePeriod(index, { end_time: value })} /></td>
-              <td><input aria-label={`Block ${period.slot_order} is a break`} type="checkbox" checked={period.is_break} onChange={(event) => updatePeriod(index, { is_break: event.target.checked })} /></td>
-              <td>{period.is_break ? <div className="day-options">{workingDays.map((day) => <label className="day-option" key={day}><input type="checkbox" aria-label={`${WEEKDAYS[day - 1].label} break enabled`} checked={breakEnabledByDay[day]?.[period.slot_order] !== false} onChange={(event) => setBreakEnabledByDay((current) => ({ ...current, [day]: { ...current[day], [period.slot_order]: event.target.checked } }))} />{WEEKDAYS[day - 1].label}</label>)}</div> : <span>—</span>}</td>
+            {numberedPeriods.map((period, index) => <tr key={period.slot_order}>
+              <td data-label="Block">{period.is_break ? 'Break' : `Class ${period.period_number}`}</td>
+              <td data-label="Start time"><TimePicker label={`${period.is_break ? `Break ${period.slot_order}` : `Class ${period.period_number}`} start time`} value={period.start_time} onChange={(value) => updatePeriod(index, { start_time: value })} /></td>
+              <td data-label="End time"><TimePicker label={`${period.is_break ? `Break ${period.slot_order}` : `Class ${period.period_number}`} end time`} value={period.end_time} onChange={(value) => updatePeriod(index, { end_time: value })} /></td>
+              <td data-label="Break block"><input aria-label={`Block ${period.slot_order} is a break`} type="checkbox" checked={period.is_break} onChange={(event) => updatePeriod(index, { is_break: event.target.checked })} /></td>
+              <td data-label="Break days">{period.is_break ? <div className="day-options break-day-options">{workingDays.map((day) => <label className="day-option" key={day}><input type="checkbox" aria-label={`${WEEKDAYS[day - 1].label} break enabled`} checked={breakEnabledByDay[day]?.[period.slot_order] !== false} onChange={(event) => setBreakEnabledByDay((current) => ({ ...current, [day]: { ...current[day], [period.slot_order]: event.target.checked } }))} />{WEEKDAYS[day - 1].label}</label>)}</div> : <span>—</span>}</td>
             </tr>)}
           </tbody></table></div>
           <div className={data.timeSlots.length ? 'schedule-saved-status has-slots' : 'schedule-saved-status'} role="status">
             <strong>{data.timeSlots.length ? `${data.timeSlots.length} saved time slots` : 'No saved time slots'}</strong>
-            <span>{savedTeachingCount} teaching periods · {savedBreakCount} breaks. Counts are loaded from Supabase, not from the form draft.</span>
+            <span>{savedTeachingCount} teaching classes · {savedBreakCount} breaks. Counts are loaded from Supabase, not from the form draft.</span>
           </div>
-          <div className="schedule-footer"><span>Teaching periods are numbered independently of breaks; day-specific timings are saved for each selected day.</span><button className="primary-button" disabled={isSaving}>{isSaving ? 'Saving…' : 'Save schedule'}</button></div>
+          <div className="schedule-footer"><span>Teaching classes are numbered independently of breaks; day-specific timings are saved for each selected day.</span><button className="primary-button" disabled={isSaving}>{isSaving ? 'Saving…' : 'Save schedule'}</button></div>
         </form>
       </section>
     </main>

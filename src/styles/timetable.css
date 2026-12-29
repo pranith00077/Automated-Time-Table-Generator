@@ -171,7 +171,22 @@
 .timetable-save-message.success { color: #047857; }
 .timetable-save-message.error { color: #b91c1c; }
 .timetable-save-message a { margin-left: 0.35rem; color: #1d4ed8; font-weight: 650; }
-.saved-timetable-actions { min-width: 170px; }
+.saved-timetable-actions { min-width: 150px; }
+.saved-timetable-action-group { display: flex; align-items: center; justify-content: flex-start; gap: 0.3rem; white-space: nowrap; }
+.saved-timetable-action-group .action-icon-button { width: 40px; height: 40px; flex-basis: 40px; border-color: #e2e8f0; background: #fff; }
+.saved-timetable-action-group .action-icon-details { color: #2563eb; }
+.saved-timetable-action-group .action-icon-timetable { color: #0f766e; }
+.saved-timetable-action-group .action-icon-delete { color: #dc2626; }
+.saved-timetable-action-group .action-icon-delete:hover { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
+.saved-timetable-dialog-backdrop { position: fixed; z-index: 1000; inset: 0; display: grid; place-items: center; padding: 1rem; background: rgb(15 23 42 / 48%); }
+.saved-timetable-confirm-dialog { width: min(100%, 420px); padding: 1.25rem; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; box-shadow: 0 20px 50px rgb(15 23 42 / 22%); }
+.saved-timetable-confirm-dialog h2 { margin: 0; color: #0f172a; font-size: 1.15rem; }
+.saved-timetable-confirm-dialog p { margin: 0.75rem 0 1.25rem; color: #475569; line-height: 1.5; }
+.saved-timetable-dialog-actions { display: flex; justify-content: flex-end; gap: 0.6rem; }
+.saved-timetable-dialog-actions button { min-height: 42px; margin: 0; padding: 0.55rem 1rem; }
+.saved-timetable-delete-button { border: 1px solid #b91c1c; border-radius: 7px; color: #fff; background: #dc2626; font: inherit; font-weight: 650; cursor: pointer; }
+.saved-timetable-delete-button:hover { background: #b91c1c; }
+.saved-timetable-delete-button:disabled { opacity: 0.6; cursor: wait; }
 .saved-timetable-edit-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .saved-timetable-edit-actions .primary-button, .saved-timetable-edit-actions .secondary-button { margin: 0; }
 .timetable-entry-editor { display: grid; min-width: 205px; gap: 0.35rem; text-align: left; }
@@ -179,7 +194,6 @@
 .timetable-entry-editor select { width: 100%; min-width: 0; padding: 0.3rem 0.35rem; border: 1px solid #cbd5e1; border-radius: 5px; color: #0f172a; background: #fff; font: inherit; font-size: 0.68rem; }
 .timetable-entry-editor-placement { display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem; }
 .timetable-entry-editor > small { margin: 0 !important; color: #64748b !important; font-size: 0.6rem !important; }
-.saved-timetable-actions .text-button + .text-button { margin-left: 0.6rem; }
 .saved-timetable-details { margin-top: 0.85rem; padding: 0.9rem; border: 1px solid #e2e8f0; border-radius: 8px; color: #334155; background: #f8fafc; overflow-wrap: anywhere; }
 .saved-timetable-details p { margin: 0.35rem 0; color: #64748b; font-size: 0.82rem; }
 .saved-timetable-details ul { margin: 0.4rem 0 0; padding-left: 1.2rem; }

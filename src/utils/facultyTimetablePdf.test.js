@@ -38,7 +38,7 @@ test('faculty PDF keeps Saturday breaks in chronology while spanning teaching pe
   const prepared = prepareFacultyTimetablePdf(data)
   const cells = prepared.rows[5].cells
   assert.deepEqual(cells.map((cell) => cell.kind), ['free', 'class', 'break', 'class', 'break', 'class'])
-  assert.deepEqual(prepared.columns.map((column) => column.label), ['Period 1', 'Period 2', 'BREAK', 'Period 3', 'BREAK', 'Period 4'])
+  assert.deepEqual(prepared.columns.map((column) => column.label), ['Class 1', 'Class 2', 'BREAK', 'Class 3', 'BREAK', 'Class 4'])
 })
 
 test('generates the full A4 landscape timetable on exactly one page with conflict markings', async () => {

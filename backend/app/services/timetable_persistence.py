@@ -105,7 +105,7 @@ def save_timetable_run(client: Client, request: SaveTimetableRequest) -> SavedTi
     if len(set(request.section_ids)) != len(request.section_ids):
         raise HTTPException(status_code=422, detail="The selected section list contains duplicates.")
 
-    data = _collect_data(client, request.section_ids)
+    data = _collect_data(client, request.section_ids, request.branch_id)
     section_ids = {str(section_id) for section_id in request.section_ids}
     sections_by_id = {str(row["id"]): row for row in data["sections"]}
     if set(sections_by_id) != section_ids:
@@ -307,7 +307,7 @@ def _rows_for_section_ids(client: Client, section_ids: list[UUID]) -> list[dict[
 def get_saved_timetable_edit_options(client: Client, run_id: UUID, branch_id: UUID) -> dict[str, Any]:
     run, existing_entries = _saved_run_and_entries(client, run_id)
     section_ids = _assert_saved_run_branch(client, run, existing_entries, branch_id)
-    data = _collect_data(client, section_ids)
+    data = _collect_data(client, section_ids, branch_id)
     current_slots = [slot for slot in data["slots"] if slot.get("is_demo") is False]
     slot_by_id = {str(slot.get("id")): slot for slot in current_slots}
     current_by_time: dict[tuple[int, str, str], list[dict[str, Any]]] = defaultdict(list)
@@ -513,7 +513,7 @@ def update_saved_timetable_run(
 ) -> SavedTimetableResponse:
     run, existing_rows = _saved_run_and_entries(client, run_id)
     section_ids = _assert_saved_run_branch(client, run, existing_rows, request.branch_id)
-    data = _collect_data(client, section_ids)
+    data = _collect_data(client, section_ids, request.branch_id)
     sections = {str(row["id"]): row for row in data["sections"]}
     if set(sections) != {str(section_id) for section_id in section_ids}:
         raise HTTPException(status_code=409, detail="One or more sections in this saved timetable are no longer available.")
@@ -583,6 +583,19 @@ def update_saved_timetable_run(
             raise HTTPException(status_code=403, detail=f"Supabase denied the saved timetable update: {diagnostic}") from None
         raise HTTPException(status_code=503, detail=f"Supabase could not update the saved timetable: {diagnostic}") from None
     return get_saved_timetable(client, run_id, request.branch_id)
+
+
+def delete_saved_timetable_run(client: Client, run_id: UUID) -> None:
+    """Atomically remove a saved timetable version and all of its entries."""
+    try:
+        client.rpc("delete_saved_timetable_run", {"p_run_id": str(run_id)}).execute()
+    except Exception as error:
+        message = str(error).lower()
+        if "p0002" in message or "not found" in message:
+            raise HTTPException(status_code=404, detail="Saved timetable version was not found.") from None
+        if "42501" in message or "administrator access" in message:
+            raise HTTPException(status_code=403, detail="Administrator access is required to delete a saved timetable.") from None
+        raise HTTPException(status_code=503, detail="Saved timetable could not be deleted. Please try again.") from None
 
 
 def _saved_entry(row: dict[str, Any]) -> GeneratedTimetableEntry:

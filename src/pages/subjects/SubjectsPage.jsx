@@ -4,6 +4,8 @@ import { deleteSubject, getSubjectManagementData, saveSubject, setSubjectActive 
 import { notifyTimetableInputsChanged } from '../../services/timetablePreviewInvalidation.js'
 import { useBranch } from '../../context/BranchContext.jsx'
 import { createRequestGate, resetBranchDraft } from '../../services/branchScopedData.js'
+import { useScrollToForm } from '../../hooks/useScrollToForm.js'
+import { ActionIconButton } from '../../components/ActionIconButton.jsx'
 import '../../styles/academic.css'
 import '../../styles/subjects.css'
 
@@ -34,6 +36,8 @@ function activityTypeLabel(value) {
 function SubjectsPage() {
   const { selectedBranchId, selectedBranch } = useBranch()
   const requestGate = useRef(createRequestGate())
+  const subjectFormRef = useRef(null)
+  const requestSubjectFormFocus = useScrollToForm(subjectFormRef)
   const currentBranchId = useRef(selectedBranchId)
   currentBranchId.current = selectedBranchId
   const [subjects, setSubjects] = useState([])
@@ -133,6 +137,7 @@ function SubjectsPage() {
     setEditingId(null)
     setFormOpen(true)
     setMessage(null)
+    requestSubjectFormFocus()
   }
 
   function beginEdit(subject) {
@@ -160,15 +165,15 @@ function SubjectsPage() {
     const periodsPerWeek = Number(form.periods_per_week)
     const consecutivePeriods = Number(form.consecutive_periods)
     if (!Number.isInteger(periodsPerWeek) || periodsPerWeek < 1) {
-      setMessage({ type: 'error', text: 'Periods per week must be a positive whole number.' })
+      setMessage({ type: 'error', text: 'Classes per week must be a positive whole number.' })
       return
     }
     if (!Number.isInteger(consecutivePeriods) || consecutivePeriods < 1) {
-      setMessage({ type: 'error', text: 'Consecutive periods must be a positive whole number.' })
+      setMessage({ type: 'error', text: 'Consecutive classes must be a positive whole number.' })
       return
     }
     if (consecutivePeriods > periodsPerWeek) {
-      setMessage({ type: 'error', text: 'Consecutive periods cannot exceed periods per week.' })
+      setMessage({ type: 'error', text: 'Consecutive classes cannot exceed classes per week.' })
       return
     }
 
@@ -256,7 +261,7 @@ function SubjectsPage() {
                 No active subjects match this section. Add or edit a subject with branch <strong>{branch?.code ?? section.branch_id}</strong>, year <strong>{section.year_of_study}</strong>, and semester <strong>{section.semester_number}</strong>. Check inactive matches below before enabling an existing subject.
               </div>}
               {matchingSubjects.length ? <ul className="subject-coverage-list">{matchingSubjects.map((subject) => <li key={subject.id}>
-                <span><strong>{subject.subject_code}</strong> — {subject.subject_name}<small>{activityTypeLabel(subject.activity_type ?? 'normal')}{(subject.activity_type ?? 'normal') === 'normal' ? ` · ${subjectTypeLabel(String(subject.subject_type ?? '').toLowerCase())}` : ''} · {subject.periods_per_week} periods per week · {subject.consecutive_periods} consecutive</small></span>
+                <span><strong>{subject.subject_code}</strong> — {subject.subject_name}<small>{activityTypeLabel(subject.activity_type ?? 'normal')}{(subject.activity_type ?? 'normal') === 'normal' ? ` · ${subjectTypeLabel(String(subject.subject_type ?? '').toLowerCase())}` : ''} · {subject.periods_per_week} classes per week · {subject.consecutive_periods} consecutive</small></span>
                 <span className={subject.is_active ? 'status-pill active' : 'status-pill'}>{subject.is_active ? 'Active' : 'Inactive'}</span>
               </li>)}</ul> : <p className="subject-coverage-empty">No subjects match this branch, year, and semester.</p>}
             </article>
@@ -266,7 +271,7 @@ function SubjectsPage() {
 
       {formOpen && <section className="setup-card" aria-labelledby="subject-form-title">
         <div className="section-heading"><div><h2 id="subject-form-title">{editingId ? 'Edit subject' : 'Add subject'}</h2><p>Enter the subject details for its branch and semester.</p></div></div>
-        <form className="setup-form subject-form" onSubmit={submitForm}>
+        <form ref={subjectFormRef} className="setup-form subject-form" onSubmit={submitForm}>
           <label>Subject code<input value={form.subject_code} onChange={(event) => setForm({ ...form, subject_code: event.target.value })} required /></label>
           <label>Subject name<input value={form.subject_name} onChange={(event) => setForm({ ...form, subject_name: event.target.value })} required /></label>
           <label>Branch<select value={selectedBranchId ?? ''} disabled required>
@@ -294,8 +299,8 @@ function SubjectsPage() {
             {selectedClassroom && !formClassrooms.some((room) => room.id === selectedClassroom.id) && <option value={selectedClassroom.id} disabled>{selectedClassroom.room_code} — inactive or wrong room type</option>}
             {formClassrooms.map((room) => <option key={room.id} value={room.id}>{room.room_code} — {room.room_name} · {room.capacity} seats</option>)}
           </select><small>{form.activity_type === 'normal' ? 'Leave blank to inherit the section fixed classroom.' : 'Leave blank to schedule without occupying a classroom.'}</small></label>
-          <label>Periods per week<input type="number" min="1" max="32767" step="1" value={form.periods_per_week} onChange={(event) => setForm({ ...form, periods_per_week: event.target.value })} required /></label>
-          <label>Consecutive periods<input type="number" min="1" max={form.periods_per_week || 32767} step="1" value={form.consecutive_periods} onChange={(event) => setForm({ ...form, consecutive_periods: event.target.value })} required /></label>
+          <label>Classes per week<input type="number" min="1" max="32767" step="1" value={form.periods_per_week} onChange={(event) => setForm({ ...form, periods_per_week: event.target.value })} required /></label>
+          <label>Consecutive classes<input type="number" min="1" max={form.periods_per_week || 32767} step="1" value={form.consecutive_periods} onChange={(event) => setForm({ ...form, consecutive_periods: event.target.value })} required /></label>
           <label className="checkbox-label subject-active-toggle"><input type="checkbox" checked={form.is_active} onChange={(event) => setForm({ ...form, is_active: event.target.checked })} />Active</label>
           <div className="form-actions"><button className="primary-button" disabled={isSaving}>{isSaving ? 'Saving…' : editingId ? 'Save changes' : 'Add subject'}</button>
             <button className="secondary-button" type="button" onClick={() => { setFormOpen(false); setEditingId(null) }}>Cancel</button></div>
@@ -310,7 +315,7 @@ function SubjectsPage() {
           <label>Semester<select value={semesterFilter} onChange={(event) => setSemesterFilter(event.target.value)}><option value="all">All semesters</option><option value="1">Semester 1</option><option value="2">Semester 2</option></select></label>
           <label>Activity type<select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}><option value="all">All activities</option><option value="normal">Normal subjects</option><option value="library">Library</option><option value="no_class">No Class</option></select></label>
         </div>
-        <div className="table-wrap"><table className="subject-table"><thead><tr><th>Code</th><th>Subject name</th><th>Branch</th><th>Year / semester</th><th>Activity type</th><th>Classroom override</th><th>Periods / week</th><th>Consecutive</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+        <div className="table-wrap"><table className="subject-table"><thead><tr><th>Code</th><th>Subject name</th><th>Branch</th><th>Year / semester</th><th>Activity type</th><th>Classroom override</th><th>Classes / week</th><th>Consecutive</th><th>Status</th><th>Actions</th></tr></thead><tbody>
           {visibleSubjects.map((subject) => <tr key={subject.id}>
             <td><strong>{subject.subject_code}</strong></td><td>{subject.subject_name}</td>
             <td>{branchById.get(subject.branch_id)?.code ?? 'Unavailable'}</td>
@@ -319,9 +324,9 @@ function SubjectsPage() {
             <td>{subject.periods_per_week}</td><td>{subject.consecutive_periods}</td>
             <td><span className={subject.is_active ? 'status-pill active' : 'status-pill'}>{subject.is_active ? 'Active' : 'Inactive'}</span></td>
             <td><div className="subject-row-actions">
-              <button className="text-button" type="button" onClick={() => beginEdit(subject)}>Edit</button>
-              <button className="text-button" type="button" disabled={isSaving} onClick={() => toggleActive(subject)}>{subject.is_active ? 'Disable' : 'Enable'}</button>
-              <button className="text-button danger" type="button" disabled={isSaving} onClick={() => confirmDelete(subject)}>Delete</button>
+              <ActionIconButton action="edit" label={`Edit ${subject.subject_code}`} onClick={() => beginEdit(subject)} />
+              <ActionIconButton action={subject.is_active ? 'disable' : 'enable'} label={`${subject.is_active ? 'Disable' : 'Enable'} ${subject.subject_code}`} disabled={isSaving} onClick={() => toggleActive(subject)} />
+              <ActionIconButton action="delete" label={`Delete ${subject.subject_code}`} disabled={isSaving} onClick={() => confirmDelete(subject)} />
             </div></td>
           </tr>)}
           {visibleSubjects.length === 0 && <tr><td colSpan="10" className="empty-cell">{subjects.length ? 'No subjects match these filters.' : 'No subjects found.'}</td></tr>}

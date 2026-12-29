@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { getSavedTimetable, getSavedTimetableEditOptions, getSavedTimetables, updateSavedTimetable } from '../../services/timetableApi.js'
+import { deleteSavedTimetable, getSavedTimetable, getSavedTimetableEditOptions, getSavedTimetables, updateSavedTimetable } from '../../services/timetableApi.js'
 import { buildTimetableColumns } from '../../utils/timetableColumns.js'
 import { TimetableDayRow } from '../../components/TimetableDayRow.js'
 import { TimetableEntryEditor } from '../../components/TimetableEntryEditor.jsx'
@@ -7,6 +7,7 @@ import { createSavedTimetableEditDraft, discardSavedTimetableEditDraft, savedTim
 import { configuredBlocksPerDay, downloadSavedTimetablePdf, savedRunPdfScheduleContext } from '../../utils/savedTimetablePdf.js'
 import '../../styles/timetable.css'
 import { useBranch } from '../../context/BranchContext.jsx'
+import { ActionIconButton } from '../../components/ActionIconButton.jsx'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -19,6 +20,9 @@ function SavedTimetablesPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [viewingRunId, setViewingRunId] = useState(null)
   const [error, setError] = useState('')
+  const [listMessage, setListMessage] = useState(null)
+  const [runPendingDelete, setRunPendingDelete] = useState(null)
+  const [deletingRunId, setDeletingRunId] = useState(null)
   const [isEditing, setIsEditing] = useState(false)
   const [draftEntries, setDraftEntries] = useState([])
   const [editOptions, setEditOptions] = useState(null)
@@ -54,6 +58,7 @@ function SavedTimetablesPage() {
     listRequestVersionRef.current += 1
     setSavedRuns([]); setSelectedRun(null); setSelectedRunBranchId(null); selectedRunBranchIdRef.current = null; setDetailsRunId(null); setViewingRunId(null)
     setIsEditing(false); setDraftEntries([]); setEditOptions(null); setError(''); setEditMessage(null)
+    setListMessage(null); setRunPendingDelete(null); setDeletingRunId(null)
     setPdfDiagnostics(null)
     setIsLoadingEditOptions(false); setIsSavingChanges(false); setIsDownloadingPdf(false)
     refreshSavedRuns()
@@ -64,6 +69,7 @@ function SavedTimetablesPage() {
     : [], [selectedRun, isEditing, editOptions])
 
   async function openSavedTimetable(runId) {
+    if (deletingRunId) return
     const requestId = ++requestVersionRef.current
     const branchId = selectedBranchId
     setViewingRunId(runId)
@@ -79,6 +85,37 @@ function SavedTimetablesPage() {
       if (requestId === requestVersionRef.current && String(branchId) === String(selectedBranchId)) setError(viewError.message || 'This saved timetable could not be opened.')
     } finally {
       if (requestId === requestVersionRef.current) setViewingRunId(null)
+    }
+  }
+
+  async function confirmDeleteSavedTimetable() {
+    if (!runPendingDelete || deletingRunId) return
+    const run = runPendingDelete
+    const branchId = selectedBranchId
+    setDeletingRunId(run.id)
+    setListMessage(null)
+    setError('')
+    try {
+      await deleteSavedTimetable(run.id)
+      if (String(branchId) !== String(activeBranchIdRef.current)) return
+      setRunPendingDelete(null)
+      setSavedRuns((current) => current.filter((item) => item.id !== run.id))
+      if (selectedRun?.id === run.id) {
+        requestVersionRef.current += 1
+        selectedRunBranchIdRef.current = null
+        setSelectedRun(null)
+        setSelectedRunBranchId(null)
+        setIsEditing(false)
+      }
+      if (detailsRunId === run.id) setDetailsRunId(null)
+      setListMessage({ type: 'success', text: `Timetable version ${run.version_number} deleted.` })
+      await refreshSavedRuns()
+    } catch (deleteError) {
+      if (String(branchId) === String(activeBranchIdRef.current)) {
+        setListMessage({ type: 'error', text: deleteError.message || 'This timetable version could not be deleted. Please try again.' })
+      }
+    } finally {
+      setDeletingRunId(null)
     }
   }
 
@@ -112,7 +149,7 @@ function SavedTimetablesPage() {
       return candidate.period_number <= otherEnd && other.period_number <= candidateEnd
     })
     if (conflictsWithDraft) {
-      setEditMessage({ type: 'error', text: 'That placement overlaps another entry in this section. Choose a free period first.' })
+      setEditMessage({ type: 'error', text: 'That placement overlaps another entry in this section. Choose a free class first.' })
       return
     }
     setEditMessage(null)
@@ -247,7 +284,7 @@ function SavedTimetablesPage() {
       <div className="timetable-preview-sections">
         {selectedRun.sections.map((section) => <div className="table-wrap" key={section.section_id}>
           <h3 className="timetable-preview-section-title">{section.section_name} · {section.branch_name} · Year {section.year_of_study} · Semester {section.semester_number}</h3>
-          <table className="timetable-preview-grid"><thead><tr><th>Day</th>{periods.map((slot) => <th key={slot.slot_order ?? slot.period_number} className={slot.is_break ? 'timetable-break-header' : ''}>{slot.is_break ? 'Break' : `P${slot.period_number}`}<small>{slot.start_time}–{slot.end_time}</small></th>)}</tr></thead>
+          <table className="timetable-preview-grid"><thead><tr><th>Day</th>{periods.map((slot) => <th key={slot.slot_order ?? slot.period_number} className={slot.is_break ? 'timetable-break-header' : ''}>{slot.is_break ? 'Break' : `Class ${slot.period_number}`}<small>{slot.start_time}–{slot.end_time}</small></th>)}</tr></thead>
             <tbody>{DAYS.map((day, dayIndex) => <TimetableDayRow
               key={day}
               day={day}
@@ -279,6 +316,7 @@ function SavedTimetablesPage() {
       <div className="section-heading"><div><h2 id="saved-timetable-list-title">Timetable versions</h2><p>Older versions remain available when a newer version is saved.</p></div>
         <button className="secondary-button" type="button" onClick={refreshSavedRuns} disabled={isLoading}>Refresh</button>
       </div>
+      {listMessage && <p className={`timetable-save-message ${listMessage.type}`} role={listMessage.type === 'error' ? 'alert' : 'status'}>{listMessage.text}</p>}
       {isLoading ? <p className="timetable-loading" role="status">Loading saved timetables…</p>
         : savedRuns.length === 0 ? <p className="timetable-empty-note">No saved timetables yet.</p>
           : <div className="table-wrap"><table className="saved-timetable-table"><thead><tr><th>Academic year</th><th>Sections</th><th>Saved</th><th>Version</th><th>Status</th><th>Actions</th></tr></thead><tbody>
@@ -289,8 +327,11 @@ function SavedTimetablesPage() {
               <td>{run.version_number}</td>
               <td>{run.status}</td>
               <td className="saved-timetable-actions">
-                <button className="text-button" type="button" disabled={viewingRunId === run.id} onClick={() => openSavedTimetable(run.id)}>{viewingRunId === run.id ? 'Loading…' : 'View Timetable'}</button>
-                <button className="text-button" type="button" onClick={() => setDetailsRunId((current) => current === run.id ? null : run.id)}>{detailsRunId === run.id ? 'Hide Details' : 'View Details'}</button>
+                <div className="saved-timetable-action-group">
+                  <ActionIconButton action="details" label={detailsRunId === run.id ? `Hide details for version ${run.version_number}` : `View details for version ${run.version_number}`} disabled={Boolean(deletingRunId)} aria-expanded={detailsRunId === run.id} onClick={() => setDetailsRunId((current) => current === run.id ? null : run.id)} />
+                  <ActionIconButton action="timetable" label={`View timetable version ${run.version_number}`} disabled={viewingRunId === run.id || Boolean(deletingRunId)} onClick={() => openSavedTimetable(run.id)} />
+                  <ActionIconButton action="delete" label={`Delete timetable version ${run.version_number}`} disabled={Boolean(deletingRunId) || isLoading} onClick={() => setRunPendingDelete(run)} />
+                </div>
               </td>
             </tr>)}
           </tbody></table></div>}
@@ -301,6 +342,16 @@ function SavedTimetablesPage() {
         })()}
       </div>}
     </section>
+    {runPendingDelete && <div className="saved-timetable-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget && !deletingRunId) setRunPendingDelete(null) }}>
+      <section className="saved-timetable-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-saved-timetable-title" aria-describedby="delete-saved-timetable-description">
+        <h2 id="delete-saved-timetable-title">Delete timetable version?</h2>
+        <p id="delete-saved-timetable-description">Are you sure you want to delete this timetable version?</p>
+        <div className="saved-timetable-dialog-actions">
+          <button className="secondary-button" type="button" disabled={Boolean(deletingRunId)} onClick={() => setRunPendingDelete(null)}>Cancel</button>
+          <button className="saved-timetable-delete-button" type="button" disabled={Boolean(deletingRunId)} onClick={confirmDeleteSavedTimetable}>{deletingRunId ? 'Deleting…' : 'Delete'}</button>
+        </div>
+      </section>
+    </div>}
   </main>
 }
 

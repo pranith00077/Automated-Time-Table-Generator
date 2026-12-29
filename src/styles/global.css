@@ -50,6 +50,12 @@ button {
   box-shadow: 0 18px 45px rgb(15 23 42 / 7%);
 }
 
+.auth-brand-lockup { margin-bottom: 1.35rem; }
+.auth-brand-lockup .brand-lockup-logo { width: 60px; height: 60px; flex-basis: 60px; border-radius: 14px; }
+.auth-brand-lockup .brand-lockup-copy strong { color: #14243b; font-size: 1.2rem; }
+.auth-brand-lockup .brand-lockup-copy small { max-width: 230px; color: #64748b; font-size: 0.76rem; }
+.auth-loading-card > p { margin: 0; color: #64748b; }
+
 .auth-card h1 {
   margin: 0.25rem 0 0.5rem;
   color: #0f172a;
@@ -291,3 +297,34 @@ button {
     max-width: 100%;
   }
 }
+/* Compact, accessible row actions shared by admin management tables. */
+.action-icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #475569;
+  background: transparent;
+  cursor: pointer;
+  transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+.action-icon-button svg { width: 18px; height: 18px; }
+.action-icon-button:hover { color: #1e293b; background: #f1f5f9; border-color: #e2e8f0; }
+.action-icon-button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.action-icon-button:disabled { opacity: 0.5; cursor: wait; }
+.action-icon-edit { color: #2563eb; }
+.action-icon-delete { color: #dc2626; }
+.action-icon-disable { color: #b45309; }
+.action-icon-enable { color: #15803d; }
+.subject-row-actions,
+.classrooms-row-actions,
+.row-actions,
+.faculty-row-actions { align-items: center; }
+.subject-row-actions .action-icon-button,
+.classrooms-row-actions .action-icon-button,
+.row-actions .action-icon-button,
+.faculty-row-actions .action-icon-button { margin: 1px; }

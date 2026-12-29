@@ -25,6 +25,7 @@ from app.services.timetable_persistence import (
     list_saved_timetables,
     save_timetable_run,
     update_saved_timetable_run,
+    delete_saved_timetable_run,
     get_faculty_timetable,
 )
 from app.services.timetable_validation import validate_timetable_inputs
@@ -180,6 +181,12 @@ def update_saved_timetable(
 ) -> SavedTimetableResponse:
     """Validate edits and atomically update an existing saved timetable in place."""
     return update_saved_timetable_run(client, run_id, request)
+
+
+@router.delete("/saved/{run_id}", status_code=204)
+def delete_saved_timetable(run_id: UUID, client: AdminSupabase) -> None:
+    """Delete a saved version and its entries in one database transaction."""
+    delete_saved_timetable_run(client, run_id)
 
 
 @router.get("/saved/{run_id}", response_model=SavedTimetableResponse)

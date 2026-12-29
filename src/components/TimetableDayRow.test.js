@@ -25,3 +25,59 @@ test('a consecutive teaching entry can cross breaks without swallowing break cel
   assert.match(cells[4].props.className, /scheduled-continuation/)
   assert.equal(cells[5].props.className, 'timetable-break-column')
 })
+
+test('a faculty lab session spanning three consecutive classes renders once in one merged cell', () => {
+  let contentRenderCount = 0
+  const row = TimetableDayRow({
+    day: 'Monday',
+    dayNumber: 1,
+    entries: [{ id: 'lab-session', day_of_week: 1, period_number: 2, period_count: 3, subject_name: 'Robotics Lab', activity_type: 'normal' }],
+    periods: [1, 2, 3, 4, 5].map((period_number) => ({ period_number, slot_order: period_number, is_break: false })),
+    renderEntryContent: (entry, span) => {
+      contentRenderCount += 1
+      return { subject: entry.subject_name, span }
+    },
+  })
+  const cells = row.props.children
+  const labCell = cells.find((cell) => cell.props.className?.includes('merged'))
+  assert.equal(labCell.props.colSpan, 3)
+  assert.equal(labCell.props['data-period-start'], 2)
+  assert.deepEqual(labCell.props.children[1], { subject: 'Robotics Lab', span: 3 })
+  assert.equal(contentRenderCount, 1)
+})
+
+test('separate theory sessions stay separate and a lab span stops at its break', () => {
+  const theoryRow = TimetableDayRow({
+    day: 'Monday', dayNumber: 1,
+    entries: [
+      { id: 'theory-one', day_of_week: 1, period_number: 1, period_count: 1, subject_name: 'Math' },
+      { id: 'theory-two', day_of_week: 1, period_number: 2, period_count: 1, subject_name: 'Math' },
+    ],
+    periods: [1, 2].map((period_number) => ({ period_number, slot_order: period_number, is_break: false })),
+  })
+  assert.equal(theoryRow.props.children.filter((cell) => cell.props.className?.includes('scheduled')).length, 2)
+  assert.equal(theoryRow.props.children.some((cell) => cell.props.colSpan > 1), false)
+
+  const labRow = TimetableDayRow({
+    day: 'Monday', dayNumber: 1,
+    entries: [{ id: 'lab-session', day_of_week: 1, period_number: 1, period_count: 3, subject_name: 'Robotics Lab' }],
+    periods: [
+      { period_number: 1, slot_order: 1, is_break: false },
+      { period_number: null, slot_order: 2, is_break: true },
+      { period_number: 2, slot_order: 3, is_break: false },
+      { period_number: 3, slot_order: 4, is_break: false },
+    ],
+  })
+  const labCells = labRow.props.children.filter((cell) => cell.props.className?.includes('scheduled'))
+  assert.equal(labRow.props.children[2].props.className, 'timetable-break-column')
+  assert.equal(labCells.some((cell) => cell.props.colSpan > 1), false)
+})
+
+test('a missing teaching period prevents a lab cell from spanning a schedule gap', () => {
+  const row = TimetableDayRow({
+    day: 'Monday', dayNumber: 1,
+    entries: [{ id: 'lab-session', day_of_week: 1, period_number: 1, period_count: 3, subject_name: 'Robotics Lab' }],
+    periods: [1, 3].map((period_number) => ({ period_number, slot_order: period_number, is_break: false, day_slots: new Map([[1, {}]]) })),
+  })
+  assert.equal(row.props.children.some((cell) => cell.props.colSpan > 1), false)
+})

@@ -16,7 +16,7 @@ const SavedTimetablesPage = lazy(() => import('./pages/timetable/SavedTimetables
 const FacultyTimetablePage = lazy(() => import('./pages/timetable/FacultyTimetablePage.jsx'))
 const FacultyFeedbackPage = lazy(() => import('./pages/timetable/FacultyFeedbackPage.jsx'))
 const AdminFeedbackPage = lazy(() => import('./pages/timetable/AdminFeedbackPage.jsx'))
-const lazyPageFallback = <main><p role="status">Loading page…</p></main>
+const lazyPageFallback = <main className="brand-loading" role="status">Loading JNTUA ATP…</main>
 
 function App() {
   return (

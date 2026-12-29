@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ActionIconButton } from '../../components/ActionIconButton.jsx'
 import {
   createFacultyIdentityMapping,
   deleteFacultyIdentityMapping,
@@ -87,7 +88,7 @@ export default function FacultyIdentityMappingsPage() {
     }
   }
 
-  return <main className="faculty-page">
+  return <main className="faculty-page faculty-login-page">
     <header className="faculty-heading">
       <div><p className="eyebrow">Administrator setup</p><h1>Faculty login mappings</h1>
         <p className="page-subtitle">Link an existing faculty record to an existing Supabase Auth account. This page does not create accounts.</p>
@@ -132,7 +133,7 @@ export default function FacultyIdentityMappingsPage() {
           <td><code>{mapping.auth_user_id}</code></td>
           <td>{mapping.created_at ? new Date(mapping.created_at).toLocaleString() : '—'}</td>
           <td><div className="row-actions">
-            <button className="text-button" type="button" onClick={() => startEdit(mapping)}>Edit</button>
+            <ActionIconButton action="edit" label={`Edit mapping for ${mapping.faculty_name}`} onClick={() => startEdit(mapping)} />
             <button className="text-button danger" type="button" onClick={() => remove(mapping)}>Remove</button>
           </div></td>
         </tr>)}

@@ -23,7 +23,7 @@ function issueCategory(issue) {
   if (issue.code === 'subject_without_active_faculty') return 'Missing faculty assignments'
   if (issue.code.includes('availability')) return 'Faculty availability problems'
   if (issue.code.includes('faculty_')) return 'Faculty assignments and workload'
-  if (issue.code.includes('subject_period') || issue.code === 'invalid_subject_type') return 'Subject period requirement problems'
+  if (issue.code.includes('subject_period') || issue.code === 'invalid_subject_type') return 'Subject class requirement problems'
   if (issue.code.includes('classroom') || issue.code.includes('lab') || issue.code.includes('capacity')) return 'Classroom capacity or room-type problems'
   if (issue.code.includes('time_slot') || issue.code.includes('teaching_slots') || issue.code.includes('weekly_demand')) return 'Time-slot and break problems'
   if (issue.code.includes('section') || issue.code.includes('academic_year') || issue.code.includes('active_subject')) return 'Section and academic setup problems'
@@ -50,7 +50,7 @@ function generationDiagnostics(diagnostics) {
     </div>}
     {diagnostics.conflicting_session_blocks.length > 0 && <>
       <h4>Required session blocks in the sufficient core</h4>
-      <div className="table-wrap"><table className="timetable-diagnostic-table"><thead><tr><th>Section / subject</th><th>Block</th><th>Periods</th><th>Candidate placements</th><th>Candidate starts</th><th>Candidate faculty IDs</th></tr></thead><tbody>
+      <div className="table-wrap"><table className="timetable-diagnostic-table"><thead><tr><th>Section / subject</th><th>Block</th><th>Classes</th><th>Candidate placements</th><th>Candidate starts</th><th>Candidate faculty IDs</th></tr></thead><tbody>
         {diagnostics.conflicting_session_blocks.map((block) => <tr key={`${block.section_id}-${block.subject_id}-${block.block_index}`}><td>{block.section_name} · {block.subject_code}</td><td>{block.block_index}</td><td>{block.required_period_count}</td><td>{block.candidate_placement_count}</td><td>{block.candidate_starts.join(' · ') || 'None'}</td><td>{block.candidate_faculty_ids.join(', ') || 'None'}</td></tr>)}
       </tbody></table></div>
     </>}
@@ -67,8 +67,8 @@ function generationDiagnostics(diagnostics) {
     <div className="table-wrap"><table className="timetable-diagnostic-table"><thead><tr><th>Section / subject</th><th>Block</th><th>Initial candidates</th><th>After saved-resource checks</th><th>Candidate starts</th><th>Saved conflicts</th></tr></thead><tbody>
       {diagnostics.session_blocks.map((block) => <tr key={`candidates-${block.section_id}-${block.subject_id}-${block.block_index}`}><td>{block.section_name} · {block.subject_code}</td><td>{block.block_index}</td><td>{block.candidate_placement_count}</td><td>{block.candidate_count_after_saved_conflicts ?? 'Not reached'}</td><td>{block.candidate_starts.join(' · ') || 'None'}</td><td>{block.saved_cross_branch_conflicts.join(' · ') || 'None'}</td></tr>)}
     </tbody></table></div>
-    <h4>Section periods</h4>
-    <div className="table-wrap"><table className="timetable-diagnostic-table"><thead><tr><th>Section</th><th>Required</th><th>Available teaching periods</th><th>Available minus required</th></tr></thead><tbody>
+    <h4>Section classes</h4>
+    <div className="table-wrap"><table className="timetable-diagnostic-table"><thead><tr><th>Section</th><th>Required</th><th>Available teaching classes</th><th>Available minus required</th></tr></thead><tbody>
       {diagnostics.section_periods.map((section) => <tr key={section.section_id}><td>{section.section_name}</td><td>{section.required_periods}</td><td>{section.available_periods}</td><td className={section.unused_periods_before_conflicts < 0 ? 'diagnostic-error' : ''}>{section.unused_periods_before_conflicts}</td></tr>)}
     </tbody></table></div>
     <h4>Subject placement inputs</h4>
@@ -82,7 +82,7 @@ function generationDiagnostics(diagnostics) {
       </tr>)}
     </tbody></table></div>
     <h4>Faculty workload and availability</h4>
-    {diagnostics.faculty.length ? <div className="table-wrap"><table className="timetable-diagnostic-table"><thead><tr><th>Faculty</th><th>Assigned subject-period upper bound</th><th>Weekly limit</th><th>Available periods</th><th>Shortfall / excess</th></tr></thead><tbody>
+    {diagnostics.faculty.length ? <div className="table-wrap"><table className="timetable-diagnostic-table"><thead><tr><th>Faculty</th><th>Assigned subject-class upper bound</th><th>Weekly limit</th><th>Available classes</th><th>Shortfall / excess</th></tr></thead><tbody>
       {diagnostics.faculty.map((faculty) => <tr key={faculty.faculty_id}><td>{faculty.faculty_name}</td><td>{faculty.assigned_subject_period_upper_bound}</td><td>{faculty.weekly_limit ?? 'Not configured'}</td><td>{faculty.available_teaching_periods}</td><td className={faculty.workload_excess || faculty.availability_shortfall ? 'diagnostic-error' : ''}>Workload +{faculty.workload_excess} · Availability +{faculty.availability_shortfall}</td></tr>)}
     </tbody></table></div> : <p>No active faculty assignments matched the selected subjects.</p>}
     {diagnostics.notes.map((note, index) => <p className="timetable-diagnostic-note" key={index}>{note}</p>)}
@@ -388,8 +388,8 @@ function TimetablePage() {
           <article><span>Faculty</span><strong>{result.summary.faculty}</strong></article>
           <article><span>Active classrooms</span><strong>{result.summary.classrooms}</strong></article>
           <article><span>Saved time slots</span><strong>{result.summary.configured_time_slots}</strong></article>
-          <article><span>Teaching periods</span><strong>{result.summary.available_teaching_slots}</strong></article>
-          <article><span>Break periods</span><strong>{result.summary.break_slots}</strong></article>
+          <article><span>Teaching classes</span><strong>{result.summary.available_teaching_slots}</strong></article>
+          <article><span>Break blocks</span><strong>{result.summary.break_slots}</strong></article>
         </div>
       </section>
 
@@ -434,7 +434,7 @@ function TimetablePage() {
             const sectionName = generation.entries.find((entry) => entry.section_id === sectionId)?.section_name || classSections.find((section) => section.id === sectionId)?.section_name || 'Section'
             const periods = buildTimetableColumns(generation.teaching_slots, generation.break_slots ?? [])
             const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-            return <div className="table-wrap" key={sectionId}><h3 className="timetable-preview-section-title">{sectionName}</h3><table className="timetable-preview-grid"><thead><tr><th>Day</th>{periods.map((slot) => <th key={slot.is_break ? slot.slot_order : `period-${slot.period_number}`} className={slot.is_break ? 'timetable-break-header' : ''}>{slot.is_break ? 'Break' : `P${slot.period_number}`}{slot.is_break && <small>{slot.start_time}–{slot.end_time}</small>}</th>)}</tr></thead><tbody>
+            return <div className="table-wrap" key={sectionId}><h3 className="timetable-preview-section-title">{sectionName}</h3><table className="timetable-preview-grid"><thead><tr><th>Day</th>{periods.map((slot) => <th key={slot.is_break ? slot.slot_order : `period-${slot.period_number}`} className={slot.is_break ? 'timetable-break-header' : ''}>{slot.is_break ? 'Break' : `Class ${slot.period_number}`}{slot.is_break && <small>{slot.start_time}–{slot.end_time}</small>}</th>)}</tr></thead><tbody>
               {dayNames.map((day, dayIndex) => <TimetableDayRow
                 key={day}
                 day={day}
@@ -446,7 +446,7 @@ function TimetablePage() {
             </tbody></table></div>
           })}
         </div>}
-        <p className="timetable-preview-note">{generation.scheduled_periods} teaching periods · generation time {generationSeconds === null ? 'unavailable' : `${generationSeconds.toFixed(2)}s`} · no database records saved</p>
+        <p className="timetable-preview-note">{generation.scheduled_periods} teaching classes · generation time {generationSeconds === null ? 'unavailable' : `${generationSeconds.toFixed(2)}s`} · no database records saved</p>
         {(generation.status === 'OPTIMAL' || generation.status === 'FEASIBLE') && generation.entries.length > 0 && <section className="timetable-feedback" aria-labelledby="timetable-feedback-title">
           <div className="section-heading"><div><h2 id="timetable-feedback-title">Administrator feedback</h2><p>Rate this generated candidate. Your feedback is linked to this preview.</p></div></div>
           {!feedbackCandidateKey
@@ -489,19 +489,19 @@ function TimetablePage() {
           {!match.active_subjects.length && <div className="timetable-action-note" role="note">
             No active subject matches these exact values. In Subject Management, add or edit a subject with this branch, year, and semester. Inactive matches are listed below; inspect them before enabling any existing record. Do not create a subject unless it belongs in your syllabus.
           </div>}
-          {match.active_subjects.length > 0 && <div className="timetable-match-subjects"><strong>Active subjects</strong><ul>{match.active_subjects.map((subject) => <li key={subject.id}>{subject.subject_code} — {subject.subject_name} · {subject.activity_type && subject.activity_type !== 'normal' ? sectionActivityLabel(subject.activity_type) : subject.subject_type} · {subject.periods_per_week} periods/week · {subject.consecutive_periods} consecutive</li>)}</ul></div>}
-          {match.inactive_subjects.length > 0 && <details className="timetable-inactive-matches"><summary>{match.inactive_subjects.length} matching inactive subject{match.inactive_subjects.length === 1 ? '' : 's'}</summary><ul>{match.inactive_subjects.map((subject) => <li key={subject.id}>{subject.subject_code} — {subject.subject_name} · {subject.activity_type && subject.activity_type !== 'normal' ? sectionActivityLabel(subject.activity_type) : subject.subject_type} · {subject.periods_per_week} periods/week</li>)}</ul></details>}
+          {match.active_subjects.length > 0 && <div className="timetable-match-subjects"><strong>Active subjects</strong><ul>{match.active_subjects.map((subject) => <li key={subject.id}>{subject.subject_code} — {subject.subject_name} · {subject.activity_type && subject.activity_type !== 'normal' ? sectionActivityLabel(subject.activity_type) : subject.subject_type} · {subject.periods_per_week} classes/week · {subject.consecutive_periods} consecutive</li>)}</ul></div>}
+          {match.inactive_subjects.length > 0 && <details className="timetable-inactive-matches"><summary>{match.inactive_subjects.length} matching inactive subject{match.inactive_subjects.length === 1 ? '' : 's'}</summary><ul>{match.inactive_subjects.map((subject) => <li key={subject.id}>{subject.subject_code} — {subject.subject_name} · {subject.activity_type && subject.activity_type !== 'normal' ? sectionActivityLabel(subject.activity_type) : subject.subject_type} · {subject.periods_per_week} classes/week</li>)}</ul></details>}
         </article>)}</div>
       </section>
 
       {result.summary.configured_time_slots === 0 && <section className="timetable-card timetable-setup-next" aria-labelledby="time-slots-next-title">
-        <h2 id="time-slots-next-title">Working days and periods are not saved</h2>
+        <h2 id="time-slots-next-title">Working days and classes are not saved</h2>
         <p>The backend found zero records in <code>time_slots</code>. In Academic Setup, select working days, enter valid start and end times, mark break blocks, and choose <strong>Save schedule</strong>. Return here and run the check again.</p>
         <Link className="primary-button" to="/academic">Open Academic Setup</Link>
       </section>}
       {result.summary.configured_time_slots > 0 && result.summary.available_teaching_slots === 0 && <section className="timetable-card timetable-setup-next" aria-labelledby="time-slots-next-title">
-        <h2 id="time-slots-next-title">No saved teaching periods</h2>
-        <p>The backend found {result.summary.configured_time_slots} saved time slot{result.summary.configured_time_slots === 1 ? '' : 's'}, all marked as breaks. Mark at least one period as a teaching block in Academic Setup and save the schedule.</p>
+        <h2 id="time-slots-next-title">No saved teaching classes</h2>
+        <p>The backend found {result.summary.configured_time_slots} saved time slot{result.summary.configured_time_slots === 1 ? '' : 's'}, all marked as breaks. Mark at least one class as a teaching block in Academic Setup and save the schedule.</p>
         <Link className="primary-button" to="/academic">Open Academic Setup</Link>
       </section>}
 

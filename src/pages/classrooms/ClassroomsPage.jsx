@@ -5,6 +5,8 @@ import { notifyTimetableInputsChanged } from '../../services/timetablePreviewInv
 import { useBranch } from '../../context/BranchContext.jsx'
 import { createRequestGate } from '../../services/branchScopedData.js'
 import { resetAssignmentView } from '../../services/classroomBranchLogic.js'
+import { useScrollToForm } from '../../hooks/useScrollToForm.js'
+import { ActionIconButton } from '../../components/ActionIconButton.jsx'
 import '../../styles/classrooms.css'
 
 const EMPTY_FORM = { room_code: '', room_name: '', room_type: 'classroom', capacity: '', is_active: true }
@@ -13,6 +15,8 @@ function ClassroomsPage() {
   const { selectedBranchId, selectedBranch } = useBranch()
   const assignmentRequestGate = useRef(createRequestGate())
   const assignmentSaveGate = useRef(createRequestGate())
+  const classroomFormRef = useRef(null)
+  const requestClassroomFormFocus = useScrollToForm(classroomFormRef)
   const currentBranchId = useRef(selectedBranchId)
   currentBranchId.current = selectedBranchId
   const [rooms, setRooms] = useState([])
@@ -164,6 +168,7 @@ function ClassroomsPage() {
     setEditingId(null)
     setFormOpen(true)
     setMessage(null)
+    requestClassroomFormFocus()
   }
 
   function startEdit(room) {
@@ -207,7 +212,7 @@ function ClassroomsPage() {
     {message && <div className={`setup-message ${message.type}`} role={message.type === 'error' ? 'alert' : 'status'}>{message.text}</div>}
 
     <section className="classrooms-card" aria-labelledby="fixed-assignment-title">
-      <div className="section-heading"><div><h2 id="fixed-assignment-title">Fixed classroom assignment</h2><p>Assign one active theory classroom to each section for its academic year. Students stay in this room for theory periods.</p></div></div>
+      <div className="section-heading"><div><h2 id="fixed-assignment-title">Fixed classroom assignment</h2><p>Assign one active theory classroom to each section for its academic year. Students stay in this room for theory classes.</p></div></div>
       {assignmentMessage && <div className={`setup-message ${assignmentMessage.type}`} role={assignmentMessage.type === 'error' ? 'alert' : 'status'}>{assignmentMessage.text}</div>}
       {assignmentLoading ? <p role="status">Loading sections and assignments…</p> : <>
         <div className="classrooms-filters assignment-filters">
@@ -246,7 +251,7 @@ function ClassroomsPage() {
 
     {formOpen && <section className="classrooms-card" aria-labelledby="classroom-form-title">
       <div className="section-heading"><div><h2 id="classroom-form-title">{editingId ? 'Edit room' : 'Add room'}</h2><p>Enter the room details used by timetable planning.</p></div></div>
-      <form className="setup-form classrooms-form" onSubmit={submitRoom}>
+      <form ref={classroomFormRef} className="setup-form classrooms-form" onSubmit={submitRoom}>
         <label>Room code<input value={form.room_code} onChange={(event) => setForm({ ...form, room_code: event.target.value })} required /></label>
         <label>Room name<input value={form.room_name} onChange={(event) => setForm({ ...form, room_name: event.target.value })} required /></label>
         <label>Room type<select value={form.room_type} onChange={(event) => setForm({ ...form, room_type: event.target.value })} required><option value="classroom">Classroom</option><option value="lab">Lab</option></select></label>
@@ -267,7 +272,7 @@ function ClassroomsPage() {
         {visibleRooms.map((room) => <tr key={room.id}>
           <td><strong>{room.room_code}</strong></td><td>{room.room_name}</td><td><span className="room-type-pill">{room.room_type === 'lab' ? 'Lab' : 'Classroom'}</span></td><td>{room.capacity}</td>
           <td><span className={room.is_active ? 'status-pill active' : 'status-pill'}>{room.is_active ? 'Active' : 'Inactive'}</span></td>
-          <td><div className="classrooms-row-actions"><button className="text-button" type="button" disabled={isSaving} onClick={() => toggleActive(room)}>{room.is_active ? 'Disable' : 'Enable'}</button><button className="text-button" type="button" disabled={isSaving} onClick={() => startEdit(room)}>Edit</button><button className="text-button danger" type="button" disabled={isSaving} onClick={() => confirmDelete(room)}>Delete</button></div></td>
+          <td><div className="classrooms-row-actions"><ActionIconButton action={room.is_active ? 'disable' : 'enable'} label={`${room.is_active ? 'Disable' : 'Enable'} ${room.room_code}`} disabled={isSaving} onClick={() => toggleActive(room)} /><ActionIconButton action="edit" label={`Edit ${room.room_code}`} disabled={isSaving} onClick={() => startEdit(room)} /><ActionIconButton action="delete" label={`Delete ${room.room_code}`} disabled={isSaving} onClick={() => confirmDelete(room)} /></div></td>
         </tr>)}
         {visibleRooms.length === 0 && <tr><td colSpan="6" className="empty-cell">{rooms.length ? 'No rooms match your search and filters.' : 'No rooms found. Add a classroom or laboratory to get started.'}</td></tr>}
       </tbody></table></div>
