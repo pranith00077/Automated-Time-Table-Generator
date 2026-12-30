@@ -56,7 +56,8 @@ export function planBranchSubjectAssignments(existingRows, subjects, desiredSubj
   }
 
   const retainedSpecialIds = [...branchSubjects.values()]
-    .filter((subject) => ['library', 'no_class', 'seminar'].includes(subject.activity_type))
+    .filter((subject) => ['library', 'no_class', 'seminar'].includes(subject.activity_type)
+      || String(subject.subject_type ?? '').toLowerCase() === 'lab')
     .map((subject) => String(subject.id))
   const desired = new Set([...desiredIds, ...retainedSpecialIds])
   return {
@@ -91,6 +92,7 @@ export function resetFacultyBranchView() {
       employee_code: '',
       full_name: '',
       email: '',
+      phone: '',
       department: '',
       max_weekly_periods: '20',
       is_active: true,

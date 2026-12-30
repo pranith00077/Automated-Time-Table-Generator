@@ -4,7 +4,10 @@ import { sectionActivityLabel } from '../../utils/sectionActivity.js'
 import { generateTimetablePreview, saveTimetable, submitAdministratorTimetableFeedback, validateTimetable } from '../../services/timetableApi.js'
 import { getTimetableSetupOptions } from '../../services/timetableSetup.js'
 import { subscribeToTimetableInputChanges } from '../../services/timetablePreviewInvalidation.js'
-import { TimetableDayRow } from '../../components/TimetableDayRow.js'
+import { OfficialTimetable } from '../../components/OfficialTimetable.jsx'
+import { downloadOfficialTimetablePdf } from '../../utils/officialTimetablePdf.js'
+import { getTimetableDisplayDetails } from '../../services/timetableDisplayDetails.js'
+import { crcScopeKey, getCrcNamesForScopes } from '../../services/crcAssignments.js'
 import { buildTimetableColumns } from '../../utils/timetableColumns.js'
 import { getTimetableGenerationSeconds, getTimetableQualityDisplay } from '../../utils/timetableGenerationDisplay.js'
 import { formatTimetableSectionLabel } from '../../utils/timetableSectionLabel.js'
@@ -102,6 +105,8 @@ function TimetablePage() {
   const [checkError, setCheckError] = useState('')
   const [result, setResult] = useState(null)
   const [generation, setGeneration] = useState(null)
+  const [displayDetails, setDisplayDetails] = useState({ subjects: new Map(), faculty: new Map() })
+  const [crcNames, setCrcNames] = useState({})
   const [isGenerating, setIsGenerating] = useState(false)
   const [isPreviewOutdated, setIsPreviewOutdated] = useState(false)
   const inputRevision = useRef(0)
@@ -152,6 +157,7 @@ function TimetablePage() {
     saveRequestId.current = null
     setResult(null)
     setGeneration(null)
+    setCrcNames({})
     setIsPreviewOutdated(true)
     setCheckError('')
     const requestId = ++branchRequest.current
@@ -238,6 +244,7 @@ function TimetablePage() {
     if (!selectedYearId || !selectedSectionIds.length) return
     setIsGenerating(true)
     setGeneration(null)
+    setDisplayDetails({ subjects: new Map(), faculty: new Map() })
     setFeedbackRating('')
     setFeedbackCategories({})
     setFeedbackComments('')
@@ -246,7 +253,27 @@ function TimetablePage() {
     const revision = inputRevision.current
     try {
       const nextGeneration = await generateTimetablePreview(selectedBranchId, selectedYearId, selectedSectionIds)
+      let nextDisplayDetails = { subjects: new Map(), faculty: new Map() }
+      let nextCrcNames = {}
+      try {
+        nextDisplayDetails = await getTimetableDisplayDetails(nextGeneration.entries, selectedBranchId)
+      } catch (detailsError) {
+        setCheckError(detailsError.message || 'Subject and faculty contact details could not be loaded.')
+      }
+      try {
+        const selectedSections = classSections.filter((section) => selectedSectionIds.includes(section.id))
+        const scopedNames = await getCrcNamesForScopes(selectedSections.map((section) => ({
+          branch_id: section.branch_id,
+          academic_year_id: section.academic_year_id,
+          semester_number: section.semester_number,
+        })))
+        nextCrcNames = Object.fromEntries(selectedSections.map((section) => [section.id, scopedNames[crcScopeKey(section)] || '']))
+      } catch (crcError) {
+        setCheckError(crcError.message || 'CRC information could not be loaded.')
+      }
       if (revision === inputRevision.current && String(activeBranchId.current) === String(selectedBranchId)) {
+        setDisplayDetails(nextDisplayDetails)
+        setCrcNames(nextCrcNames)
         setGeneration(nextGeneration)
         saveRequestId.current = null
         setIsPreviewOutdated(false)
@@ -257,6 +284,15 @@ function TimetablePage() {
       if (String(activeBranchId.current) === String(selectedBranchId)) setCheckError(error.message || 'Timetable preview generation failed.')
     } finally {
       setIsGenerating(false)
+    }
+  }
+
+  async function downloadGeneratedPdf() {
+    try {
+      const name = generation?.entries.find((entry) => selectedSectionIds.includes(entry.section_id))?.section_name || 'timetable'
+      await downloadOfficialTimetablePdf(document.querySelectorAll('.official-timetable'), `${name}-${selectedYear?.name || 'timetable'}`)
+    } catch (error) {
+      setCheckError(error.message || 'The timetable PDF could not be created.')
     }
   }
 
@@ -433,20 +469,11 @@ function TimetablePage() {
           {selectedSectionIds.map((sectionId) => {
             const sectionName = generation.entries.find((entry) => entry.section_id === sectionId)?.section_name || classSections.find((section) => section.id === sectionId)?.section_name || 'Section'
             const periods = buildTimetableColumns(generation.teaching_slots, generation.break_slots ?? [])
-            const dayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-            return <div className="table-wrap" key={sectionId}><h3 className="timetable-preview-section-title">{sectionName}</h3><table className="timetable-preview-grid"><thead><tr><th>Day</th>{periods.map((slot) => <th key={slot.is_break ? slot.slot_order : `period-${slot.period_number}`} className={slot.is_break ? 'timetable-break-header' : ''}>{slot.is_break ? 'Break' : `Class ${slot.period_number}`}{slot.is_break && <small>{slot.start_time}–{slot.end_time}</small>}</th>)}</tr></thead><tbody>
-              {dayNames.map((day, dayIndex) => <TimetableDayRow
-                key={day}
-                day={day}
-                dayNumber={dayIndex + 1}
-                sectionId={sectionId}
-                entries={generation.entries}
-                periods={periods}
-              />)}
-            </tbody></table></div>
+            const sectionData = classSections.find((item) => item.id === sectionId) || {}
+            return <OfficialTimetable key={sectionId} section={{ ...sectionData, section_id: sectionId, section_name: sectionName, branch_name: selectedBranch?.name }} entries={generation.entries.filter((entry) => entry.section_id === sectionId)} periods={periods} academicYear={selectedYear?.name} crcName={crcNames[sectionId]} subjectDetails={displayDetails.subjects} facultyDetails={displayDetails.faculty} />
           })}
         </div>}
-        <p className="timetable-preview-note">{generation.scheduled_periods} teaching classes · generation time {generationSeconds === null ? 'unavailable' : `${generationSeconds.toFixed(2)}s`} · no database records saved</p>
+        <div className="timetable-preview-note"><span>{generation.scheduled_periods} teaching classes · generation time {generationSeconds === null ? 'unavailable' : `${generationSeconds.toFixed(2)}s`} · no database records saved</span><button className="secondary-button" type="button" onClick={downloadGeneratedPdf}>Download PDF</button></div>
         {(generation.status === 'OPTIMAL' || generation.status === 'FEASIBLE') && generation.entries.length > 0 && <section className="timetable-feedback" aria-labelledby="timetable-feedback-title">
           <div className="section-heading"><div><h2 id="timetable-feedback-title">Administrator feedback</h2><p>Rate this generated candidate. Your feedback is linked to this preview.</p></div></div>
           {!feedbackCandidateKey

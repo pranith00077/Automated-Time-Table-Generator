@@ -7,6 +7,7 @@ import {
   planBranchSubjectAssignments,
 } from './facultyBranchLogic.js'
 import { assertSectionBelongsToBranch } from './classroomBranchLogic.js'
+import { normalizeFacultyPhone } from '../utils/facultyPhone.js'
 
 function ensureSuccess({ error }) {
   if (error) throw new Error(error.message)
@@ -26,7 +27,8 @@ export async function getFacultyData(selectedBranchId, client = supabase) {
       : Promise.resolve({ data: [], error: null }),
     client.from('academic_years').select('id, name, is_active').order('name'),
     client.from('class_sections').select('id, academic_year_id, branch_id, year_of_study, semester_number, section_name').order('year_of_study').order('semester_number').order('section_name'),
-    client.from('section_activity_assignments').select('id, section_id, time_slot_id, day_of_week, period_number, activity_type, created_at, updated_at'),
+    client.from('section_activity_assignments').select('id, section_id, time_slot_id, day_of_week, period_number, activity_type, custom_activity_id, custom_activity_name, created_at, updated_at'),
+    client.from('class_representative_coordinators').select('branch_id, academic_year_id, semester_number, faculty_id'),
   ])
   results.forEach(ensureSuccess)
 
@@ -45,6 +47,7 @@ export async function getFacultyData(selectedBranchId, client = supabase) {
     academicYears: results[5].data ?? [],
     classSections: results[6].data ?? [],
     sectionActivityAssignments: results[7].data ?? [],
+    crcAssignments: results[8].data ?? [],
   }
 }
 
@@ -143,6 +146,49 @@ export async function saveSectionActivityAssignment(values, id = null, timeSlot 
   if (id && !data) throw new Error('The fixed activity changed while saving. No changes were made.')
 }
 
+function timeMinutes(value) {
+  const match = /^(\d{2}):(\d{2})(?::\d{2})?$/.exec(String(value ?? ''))
+  if (!match) return null
+  const hours = Number(match[1])
+  const minutes = Number(match[2])
+  return hours <= 23 && minutes <= 59 ? hours * 60 + minutes : null
+}
+
+export async function saveCustomSectionActivity(values, selectedBranchId, client = supabase) {
+  const activityName = String(values.activity_name ?? '').trim()
+  const start = timeMinutes(values.start_time)
+  const end = timeMinutes(values.end_time)
+  if (!values.section_id || !selectedBranchId || !Number.isInteger(Number(values.day_of_week))
+    || Number(values.day_of_week) < 1 || Number(values.day_of_week) > 6) {
+    throw new Error('Select a class section, branch, and configured day.')
+  }
+  if (!activityName || activityName.length > 80) throw new Error('Enter an activity name between 1 and 80 characters.')
+  if (start === null || end === null || end <= start) throw new Error('Choose a valid end time later than the start time.')
+
+  const { data, error } = await client.rpc('save_custom_section_activity', {
+    p_section_id: values.section_id,
+    p_branch_id: selectedBranchId,
+    p_day_of_week: Number(values.day_of_week),
+    p_activity_name: activityName,
+    p_start_time: String(values.start_time).slice(0, 5),
+    p_end_time: String(values.end_time).slice(0, 5),
+    p_custom_activity_id: values.custom_activity_id || null,
+  })
+  if (error) throw new Error(error.message)
+  if (!data) throw new Error('The custom activity was not saved. Refresh and try again.')
+  return data
+}
+
+export async function deleteCustomSectionActivity(customActivityId, sectionId, client = supabase) {
+  if (!customActivityId || !sectionId) throw new Error('The custom activity could not be identified.')
+  const { data, error } = await client.rpc('delete_custom_section_activity', {
+    p_custom_activity_id: customActivityId,
+    p_section_id: sectionId,
+  })
+  if (error) throw new Error(error.message)
+  if (!Number.isInteger(data) || data < 1) throw new Error('The custom activity was not found or has already been removed.')
+}
+
 export async function deleteSectionActivityAssignment(id, selectedBranchId) {
   if (!selectedBranchId) throw new Error('Select a branch before deleting a fixed activity.')
   const { data: assignment, error: assignmentError } = await supabase.from('section_activity_assignments')
@@ -162,6 +208,8 @@ export async function deleteSectionActivityAssignment(id, selectedBranchId) {
 
 export async function saveFaculty(values, id = null, selectedBranchId = null) {
   if (!id && !selectedBranchId) throw new Error('Select a branch before creating a faculty member.')
+  const normalizedValues = { ...values }
+  if (Object.hasOwn(values, 'phone')) normalizedValues.phone = normalizeFacultyPhone(values.phone)
   const { data: existingFaculty, error: duplicateError } = await supabase
     .from('faculty')
     .select('id, employee_code')
@@ -173,10 +221,10 @@ export async function saveFaculty(values, id = null, selectedBranchId = null) {
 
   const facultyId = id ?? crypto.randomUUID()
   const query = id
-    ? supabase.from('faculty').update(values).eq('id', id)
+    ? supabase.from('faculty').update(normalizedValues).eq('id', id)
     : supabase.from('faculty').insert({
         id: facultyId,
-        ...values,
+        ...normalizedValues,
         created_at: new Date().toISOString(),
       })
   const { error } = await query
@@ -196,6 +244,7 @@ export async function saveFaculty(values, id = null, selectedBranchId = null) {
       throw new Error(`Faculty creation was rolled back because branch eligibility could not be assigned: ${eligibilityError.message}`)
     }
   }
+  return facultyId
 }
 
 async function facultyHasFeedback(id, client) {
@@ -296,14 +345,6 @@ export async function saveFacultyAvailability(facultyId, timeSlots, availability
     const key = `${slot.day_of_week}:${slot.period_number}`
     if (slotKeys.has(key)) throw new Error('Duplicate configured time slots were found. Resolve them in Academic Setup first.')
     slotKeys.add(key)
-  }
-  const slotsByDay = new Map()
-  for (const slot of teachingSlots) {
-    const day = Number(slot.day_of_week)
-    slotsByDay.set(day, (slotsByDay.get(day) ?? 0) + 1)
-  }
-  if ([...slotsByDay.values()].some((count) => count !== 7)) {
-    throw new Error('Faculty availability requires the shared seven-class schedule on every configured day.')
   }
   const rows = teachingSlots.map((slot) => ({
     ...facultyAvailabilityValues(facultyId, slot, availabilityByKey[`${slot.day_of_week}:${slot.period_number}`] === true),

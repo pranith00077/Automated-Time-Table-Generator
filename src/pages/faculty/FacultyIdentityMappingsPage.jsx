@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActionIconButton } from '../../components/ActionIconButton.jsx'
 import {
   createFacultyIdentityMapping,
@@ -6,11 +6,14 @@ import {
   getFacultyIdentityMappings,
   updateFacultyIdentityMapping,
 } from '../../services/timetableApi.js'
+import { useScrollToForm } from '../../hooks/useScrollToForm.js'
 import '../../styles/faculty.css'
 
 const EMPTY_FORM = { faculty_id: '', auth_user_id: '' }
 
 export default function FacultyIdentityMappingsPage() {
+  const mappingFormRef = useRef(null)
+  const requestMappingFormFocus = useScrollToForm(mappingFormRef)
   const [faculty, setFaculty] = useState([])
   const [mappings, setMappings] = useState([])
   const [form, setForm] = useState(EMPTY_FORM)
@@ -47,6 +50,7 @@ export default function FacultyIdentityMappingsPage() {
     setEditingId(mapping.id)
     setForm({ faculty_id: mapping.faculty_id, auth_user_id: mapping.auth_user_id })
     setMessage(null)
+    requestMappingFormFocus()
   }
 
   function resetForm() {
@@ -100,7 +104,7 @@ export default function FacultyIdentityMappingsPage() {
     <section className="faculty-card" aria-labelledby="faculty-mapping-form-title">
       <div className="section-heading"><div><h2 id="faculty-mapping-form-title">{editingId ? 'Update mapping' : 'Add mapping'}</h2>
         <p>Use the Auth user UUID for an account that already exists. The database rejects unknown IDs and duplicate mappings.</p></div></div>
-      <form className="setup-form faculty-form" onSubmit={submit}>
+      <form ref={mappingFormRef} className="setup-form faculty-form" onSubmit={submit}>
         <label>Faculty record
           <select required value={form.faculty_id} onChange={(event) => setForm((current) => ({ ...current, faculty_id: event.target.value }))} disabled={isLoading || isSaving}>
             <option value="">Select an existing faculty record</option>

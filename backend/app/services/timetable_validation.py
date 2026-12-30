@@ -12,6 +12,7 @@ from app.schemas.timetable import (
     TimetableValidationSummary,
     ValidationIssue,
 )
+from app.services.laboratory_faculty import load_laboratory_assignments
 
 
 def _rows(client: Client, table: str, columns: str = "*") -> list[dict[str, Any]]:
@@ -119,6 +120,18 @@ def validate_timetable_inputs(client: Client, requested_section_ids: list[UUID],
     eligible_pairs = {(str(row.get("faculty_id")), str(row.get("branch_id"))) for row in faculty_branches}
     faculty_rows = _rows(client, "faculty", "id, full_name, max_weekly_periods, is_active")
     faculty_by_id = {str(faculty["id"]): faculty for faculty in faculty_rows}
+    lab_subject_pairs = {
+        (str(section["id"]), str(subject["id"]))
+        for section in sections for subject in active_subjects_by_section.get(str(section["id"]), [])
+        if str(subject.get("subject_type") or "").lower() == "lab"
+        and str(subject.get("activity_type") or "normal").lower() == "normal"
+    }
+    lab_assignment_rows = load_laboratory_assignments(client, [section_id for section_id, _ in lab_subject_pairs]) if lab_subject_pairs else []
+    lab_assignments_by_offering = {
+        (str(row.get("section_id")), str(row.get("subject_id"))): row
+        for row in lab_assignment_rows
+        if (str(row.get("section_id")), str(row.get("subject_id"))) in lab_subject_pairs
+    }
     assignments_by_subject: dict[str, list[dict[str, Any]]] = defaultdict(list)
     assignments_by_faculty: dict[str, list[dict[str, Any]]] = defaultdict(list)
     relevant_assignments: list[dict[str, Any]] = []
@@ -126,6 +139,8 @@ def validate_timetable_inputs(client: Client, requested_section_ids: list[UUID],
         subject_id = str(assignment.get("subject_id"))
         faculty_id = str(assignment.get("faculty_id"))
         if subject_id in selected_subjects:
+            if str(selected_subjects[subject_id].get("subject_type") or "").lower() == "lab":
+                continue
             relevant_assignments.append(assignment)
             assignments_by_subject[subject_id].append(assignment)
             subject = selected_subjects[subject_id]
@@ -138,9 +153,24 @@ def validate_timetable_inputs(client: Client, requested_section_ids: list[UUID],
         section_id = str(section["id"])
         for subject in active_subjects_by_section.get(section_id, []):
             subject_id = str(subject["id"])
+            subject_label = subject.get("subject_code") or subject.get("subject_name") or subject_id
+            if str(subject.get("subject_type") or "").lower() == "lab" and str(subject.get("activity_type") or "normal").lower() == "normal":
+                assignment = lab_assignments_by_offering.get((section_id, subject_id))
+                if not assignment:
+                    errors.append(ValidationIssue(code="laboratory_faculty_assignment_missing", message=f"Laboratory subject '{subject_label}' for section '{section.get('section_name', section_id)}' needs one primary faculty member and at least one assistant.", severity="error", section_id=UUID(section_id), subject_id=UUID(subject_id)))
+                    continue
+                member_ids = [str(assignment.get("primary_faculty_id") or ""), *assignment.get("assistant_faculty_ids", [])]
+                if not assignment.get("primary_faculty_id") or not assignment.get("assistant_faculty_ids"):
+                    errors.append(ValidationIssue(code="laboratory_faculty_assignment_incomplete", message=f"Laboratory subject '{subject_label}' for section '{section.get('section_name', section_id)}' needs one primary faculty member and at least one assistant.", severity="error", section_id=UUID(section_id), subject_id=UUID(subject_id)))
+                for faculty_id in member_ids:
+                    faculty = faculty_by_id.get(faculty_id)
+                    if not faculty or faculty.get("is_active") is not True:
+                        errors.append(ValidationIssue(code="laboratory_faculty_inactive", message=f"A primary or assistant faculty member assigned to laboratory subject '{subject_label}' is missing or inactive.", severity="error", section_id=UUID(section_id), subject_id=UUID(subject_id)))
+                    elif (faculty_id, str(section.get("branch_id"))) not in eligible_pairs:
+                        errors.append(ValidationIssue(code="laboratory_faculty_branch_ineligible", message=f"{faculty.get('full_name') or faculty_id} is not eligible for the branch of section '{section.get('section_name', section_id)}'.", severity="error", section_id=UUID(section_id), subject_id=UUID(subject_id), faculty_id=UUID(faculty_id)))
+                continue
             active_assignees = [assignment for assignment in assignments_by_subject.get(subject_id, [])
                                 if faculty_by_id.get(str(assignment.get("faculty_id")), {}).get("is_active")]
-            subject_label = subject.get("subject_code") or subject.get("subject_name") or subject_id
             if str(subject.get("activity_type") or "normal").lower() == "normal" and not active_assignees:
                 errors.append(ValidationIssue(code="subject_without_active_faculty", message=f"Subject '{subject_label}' has no active assigned faculty member.", severity="error", section_id=UUID(section_id), subject_id=UUID(subject_id)))
 
@@ -225,7 +255,7 @@ def validate_timetable_inputs(client: Client, requested_section_ids: list[UUID],
         except (KeyError, TypeError, ValueError):
             continue
 
-    fixed_activity_rows = _rows(client, "section_activity_assignments", "id, section_id, time_slot_id, day_of_week, period_number, activity_type")
+    fixed_activity_rows = _rows(client, "section_activity_assignments", "id, section_id, time_slot_id, day_of_week, period_number, activity_type, custom_activity_id, custom_activity_name")
     selected_section_ids = {str(section.get("id")) for section in sections}
     time_slots_by_id = {str(slot.get("id")): slot for slot in time_slots if slot.get("id") is not None}
     fixed_activities_by_section: dict[str, set[tuple[int, int]]] = defaultdict(set)
@@ -239,6 +269,15 @@ def validate_timetable_inputs(client: Client, requested_section_ids: list[UUID],
             errors.append(ValidationIssue(
                 code="section_activity_invalid_type",
                 message=f"Section activity {activity.get('id')} has unsupported activity type '{activity_type}'. Choose Library, No Class, or Seminar.",
+                severity="error", section_id=UUID(section_id),
+            ))
+            continue
+        custom_id = activity.get("custom_activity_id")
+        custom_name = str(activity.get("custom_activity_name") or "").strip()
+        if (custom_id is None) != (not custom_name) or (custom_id is not None and (activity_type != "seminar" or len(custom_name) > 80)):
+            errors.append(ValidationIssue(
+                code="section_activity_invalid_custom_details",
+                message=f"Section activity {activity.get('id')} has an invalid custom activity name or grouping ID.",
                 severity="error", section_id=UUID(section_id),
             ))
             continue
@@ -295,6 +334,16 @@ def validate_timetable_inputs(client: Client, requested_section_ids: list[UUID],
                             if str(assignment.get("faculty_id")) in faculty_by_id
                             and faculty_by_id[str(assignment.get("faculty_id"))].get("is_active")
                             and str((selected_subjects.get(str(assignment.get("subject_id"))) or {}).get("activity_type") or "normal").lower() == "normal"}
+    lab_faculty_load: dict[str, int] = defaultdict(int)
+    for (section_id, subject_id), assignment in lab_assignments_by_offering.items():
+        subject = next((item for item in active_subjects_by_section.get(section_id, []) if str(item.get("id")) == subject_id), None)
+        if not subject:
+            continue
+        load = int(subject.get("periods_per_week") or 0)
+        for faculty_id in [str(assignment.get("primary_faculty_id") or ""), *assignment.get("assistant_faculty_ids", [])]:
+            if faculty_id in faculty_by_id and faculty_by_id[faculty_id].get("is_active") is True:
+                relevant_faculty_ids.add(faculty_id)
+                lab_faculty_load[faculty_id] += load
     for faculty_id in relevant_faculty_ids:
         faculty = faculty_by_id[faculty_id]
         assigned_subject_ids = {str(assignment.get("subject_id")) for assignment in assignments_by_faculty.get(faculty_id, [])
@@ -302,6 +351,7 @@ def validate_timetable_inputs(client: Client, requested_section_ids: list[UUID],
         weekly_load = sum(int(selected_subjects[subject_id].get("periods_per_week") or 0) * selected_subject_occurrences.get(subject_id, 0)
                           for subject_id in assigned_subject_ids if subject_id in selected_subjects
                           and str(selected_subjects[subject_id].get("periods_per_week", "")).isdigit())
+        weekly_load += lab_faculty_load.get(faculty_id, 0)
         max_periods = faculty.get("max_weekly_periods")
         if max_periods is None:
             errors.append(ValidationIssue(code="faculty_limit_missing", message=f"Faculty '{faculty.get('full_name', faculty_id)}' has no maximum weekly periods configured.", severity="error", faculty_id=UUID(faculty_id)))
@@ -418,6 +468,23 @@ def validate_timetable_inputs(client: Client, requested_section_ids: list[UUID],
             continue
         is_lab = str(subject.get("subject_type", "")).lower() == "lab"
         if faculty_free:
+            continue
+        if is_lab:
+            for section in sections:
+                section_id = str(section["id"])
+                if subject not in active_subjects_by_section.get(section_id, []):
+                    continue
+                assignment = lab_assignments_by_offering.get((section_id, subject_id))
+                if not assignment:
+                    continue
+                faculty_ids = [str(assignment.get("primary_faculty_id") or ""), *assignment.get("assistant_faculty_ids", [])]
+                lacking = []
+                for faculty_id in faculty_ids:
+                    slots = availability_by_faculty.get(faculty_id, set()) & teaching_slots
+                    if len(slots) < weekly_periods or not _has_consecutive_run(slots, teaching_slot_rows, consecutive):
+                        lacking.append(faculty_by_id.get(faculty_id, {}).get("full_name") or faculty_id)
+                if lacking:
+                    errors.append(ValidationIssue(code="laboratory_faculty_availability_insufficient", message=f"Every assigned primary and assistant faculty member for laboratory subject '{subject_label}' must have enough explicitly available slots, including consecutive blocks. Availability is insufficient for: {', '.join(lacking)}.", severity="error", section_id=UUID(section_id), subject_id=UUID(subject_id)))
             continue
         eligible = []
         for assignment in assignments_by_subject.get(subject_id, []):

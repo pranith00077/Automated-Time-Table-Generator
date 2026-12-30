@@ -51,6 +51,11 @@ class TimetableValidationResponse(BaseModel):
     section_subject_matches: list[SectionSubjectMatch]
 
 
+class AssignedFaculty(BaseModel):
+    faculty_id: UUID
+    faculty_name: str
+
+
 class TimetableGenerationRequest(BaseModel):
     branch_id: UUID
     academic_year_id: UUID
@@ -61,6 +66,8 @@ class GeneratedTimetableEntry(BaseModel):
     section_id: UUID
     section_name: str
     section_activity_assignment_id: UUID | None = None
+    custom_activity_id: UUID | None = None
+    custom_activity_name: str | None = None
     subject_id: UUID | None = None
     subject_code: str = ""
     subject_name: str
@@ -68,6 +75,7 @@ class GeneratedTimetableEntry(BaseModel):
     activity_type: Literal["normal", "library", "no_class", "seminar"] = "normal"
     faculty_id: UUID | None = None
     faculty_name: str | None = None
+    assistant_faculty: list[AssignedFaculty] = Field(default_factory=list)
     classroom_id: UUID | None = None
     room_code: str | None = None
     room_name: str | None = None
@@ -157,6 +165,7 @@ class CandidatePlacementDiagnostic(BaseModel):
     period_count: int
     slot_periods: list[int] = Field(default_factory=list)
     faculty_id: UUID | None = None
+    assistant_faculty_ids: list[UUID] = Field(default_factory=list)
     classroom_id: UUID | None = None
 
 

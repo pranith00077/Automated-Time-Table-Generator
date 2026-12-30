@@ -16,6 +16,7 @@ import { useBranch } from '../../context/BranchContext.jsx'
 import { createRequestGate, resetBranchDraft } from '../../services/branchScopedData.js'
 import { numberScheduleBlocks, parsePeriodCount, resizePeriodList } from '../../utils/periodCount.js'
 import { buildDaySpecificSlots } from '../../utils/daySpecificSchedule.js'
+import { useScrollToForm } from '../../hooks/useScrollToForm.js'
 import '../../styles/academic.css'
 
 const WEEKDAYS = [
@@ -105,6 +106,12 @@ function TimePicker({ label, value, onChange }) {
 function AcademicPage() {
   const { selectedBranchId, selectedBranch } = useBranch()
   const requestGate = useRef(createRequestGate())
+  const yearFormRef = useRef(null)
+  const branchFormRef = useRef(null)
+  const sectionFormRef = useRef(null)
+  const requestYearFormFocus = useScrollToForm(yearFormRef)
+  const requestBranchFormFocus = useScrollToForm(branchFormRef)
+  const requestSectionFormFocus = useScrollToForm(sectionFormRef)
   const currentBranchId = useRef(selectedBranchId)
   currentBranchId.current = selectedBranchId
   const [data, setData] = useState({ academicYears: [], branches: [], classSections: [], timeSlots: [] })
@@ -333,11 +340,13 @@ function AcademicPage() {
       is_active: year.is_active,
     })
     setEditingYearId(year.id)
+    requestYearFormFocus()
   }
 
   function startEditBranch(branch) {
     setBranchForm({ code: branch.code, name: branch.name })
     setEditingBranchId(branch.id)
+    requestBranchFormFocus()
   }
 
   function startEditSection(section) {
@@ -350,6 +359,7 @@ function AcademicPage() {
       student_count: String(section.student_count),
     })
     setEditingSectionId(section.id)
+    requestSectionFormFocus()
   }
 
   if (isLoading) {
@@ -373,7 +383,7 @@ function AcademicPage() {
           <div><h2 id="years-title">Academic years</h2><p>Set date ranges and choose the current active year.</p></div>
           {activeYearCount > 1 && <span className="inline-warning">More than one year is marked active.</span>}
         </div>
-        <form className="setup-form year-form" onSubmit={submitYear}>
+        <form ref={yearFormRef} className="setup-form year-form" onSubmit={submitYear}>
           <label>Academic year name<input value={yearForm.name} onChange={(event) => setYearForm({ ...yearForm, name: event.target.value })} placeholder="2026-2027" required /></label>
           <label>Regulation<input list="academic-regulations" value={yearForm.regulation} onChange={(event) => setYearForm({ ...yearForm, regulation: event.target.value })} placeholder="R23 or custom" />
             <datalist id="academic-regulations"><option value="R20" /><option value="R23" /><option value="R25" /></datalist>
@@ -401,7 +411,7 @@ function AcademicPage() {
 
       <section className="setup-card" aria-labelledby="branches-title">
         <div className="section-heading"><div><h2 id="branches-title">Branches</h2><p>Maintain the branch code and display name.</p></div></div>
-        <form className="setup-form branch-form" onSubmit={submitBranch}>
+        <form ref={branchFormRef} className="setup-form branch-form" onSubmit={submitBranch}>
           <label>Branch code<input value={branchForm.code} maxLength="20" onChange={(event) => setBranchForm({ ...branchForm, code: event.target.value })} placeholder="CSE" required /></label>
           <label>Branch name<input value={branchForm.name} onChange={(event) => setBranchForm({ ...branchForm, name: event.target.value })} placeholder="Computer Science and Engineering" required /></label>
           <div className="form-actions"><button className="primary-button" disabled={isSaving}>{editingBranchId ? 'Save changes' : 'Add branch'}</button>
@@ -418,7 +428,7 @@ function AcademicPage() {
 
       <section className="setup-card" aria-labelledby="sections-title">
         <div className="section-heading"><div><h2 id="sections-title">Classes and semesters</h2><p>Assign each section to an academic year, branch, year, and semester.</p></div></div>
-        <form className="setup-form section-form" onSubmit={submitSection}>
+        <form ref={sectionFormRef} className="setup-form section-form" onSubmit={submitSection}>
           <label>Academic year<select value={sectionForm.academic_year_id} onChange={(event) => setSectionForm({ ...sectionForm, academic_year_id: event.target.value })} required>
             <option value="">Select year</option>{data.academicYears.map((year) => <option key={year.id} value={year.id}>{year.name}{year.is_active ? ' · Active' : ''}</option>)}
           </select></label>

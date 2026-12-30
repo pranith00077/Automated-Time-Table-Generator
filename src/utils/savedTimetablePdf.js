@@ -1,6 +1,8 @@
 import { buildTimetableColumns } from './timetableColumns.js'
 import { BRAND_NAME, BRAND_SUBTITLE } from '../branding.js'
-import { sectionActivityLabel } from './sectionActivity.js'
+import { isCustomSectionActivity, sectionActivityLabel } from './sectionActivity.js'
+import { formatTimetableSlotTiming, withSequentialClassLabels } from './timetableDisplayFormatting.js'
+import { getTimetableSubjectLabel } from './timetableSubjectLabel.js'
 
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const MARGIN = 10
@@ -14,13 +16,12 @@ const CELL_PADDING = 2
 const MIN_SINGLE_PAGE_COLUMN_SCALE = 0.78
 
 function timeRange(slot) {
-  if (!slot?.start_time && !slot?.end_time) return ''
-  return `${slot.start_time || ''}-${slot.end_time || ''}`
+  return formatTimetableSlotTiming(slot).replaceAll('–', '-')
 }
 
 function entryLabel(entry) {
-  if (entry.activity_type && entry.activity_type !== 'normal') return sectionActivityLabel(entry.activity_type)
-  return entry.subject_name || entry.subject_code || 'Scheduled subject'
+  if (entry.activity_type && entry.activity_type !== 'normal') return sectionActivityLabel(entry.activity_type, entry.custom_activity_name)
+  return getTimetableSubjectLabel(entry)
 }
 
 function cellForEntry(entry) {
@@ -29,11 +30,66 @@ function cellForEntry(entry) {
   const isActivity = entry.activity_type && entry.activity_type !== 'normal'
   return {
     title: entryLabel(entry),
-    faculty: isActivity ? '' : entry.faculty_name ? `Faculty: ${entry.faculty_name}` : '',
+    faculty: '',
     classroom: isActivity ? '' : entry.room_name || entry.room_code ? `Room: ${entry.room_name || entry.room_code}` : '',
     periodRange: count > 1 ? `Class ${entry.period_number}-Class ${last}` : '',
-    activityType: isActivity ? entry.activity_type : 'normal',
+    activityType: isActivity ? (isCustomSectionActivity(entry) ? 'custom' : entry.activity_type) : 'normal',
   }
+}
+
+function sameCustomActivity(left, right) {
+  return isCustomSectionActivity(left)
+    && isCustomSectionActivity(right)
+    && left.custom_activity_id === right.custom_activity_id
+    && left.custom_activity_name === right.custom_activity_name
+    && left.section_id === right.section_id
+    && Number(left.day_of_week) === Number(right.day_of_week)
+    && left.activity_type === right.activity_type
+}
+
+function slotForColumn(column, dayNumber) {
+  if (!column.day_slots) return column
+  return column.day_slots.get(dayNumber) ?? column.day_slots.get(0) ?? null
+}
+
+function customActivitySpans(dayEntries, columns, dayNumber) {
+  const starts = new Map()
+  const coveredPeriods = new Set()
+  const customEntries = dayEntries
+    .filter(isCustomSectionActivity)
+    .sort((left, right) => Number(left.period_number) - Number(right.period_number))
+
+  for (const entry of customEntries) {
+    const startPeriod = Number(entry.period_number)
+    if (coveredPeriods.has(startPeriod)) continue
+    const startIndex = columns.findIndex((column) => !column.is_break && Number(column.period_number) === startPeriod)
+    if (startIndex < 0) continue
+    let spanColumns = 1
+    let previousEntry = entry
+    let previousSlot = slotForColumn(columns[startIndex], dayNumber)
+    let lastSlot = previousSlot
+    for (let index = startIndex + 1; index < columns.length; index += 1) {
+      const next = columns[index]
+      const nextSlot = slotForColumn(next, dayNumber)
+      if (next.is_break) {
+        if (nextSlot) break
+        spanColumns += 1
+        continue
+      }
+      const nextPeriod = Number(next.period_number)
+      if (!nextSlot || nextPeriod !== Number(previousEntry.period_number) + 1) break
+      const nextEntry = dayEntries.find((candidate) => Number(candidate.period_number) === nextPeriod)
+      if (!sameCustomActivity(entry, nextEntry)) break
+      if (previousSlot?.end_time && nextSlot.start_time && String(nextSlot.start_time) < String(previousSlot.end_time)) break
+      spanColumns += 1
+      coveredPeriods.add(nextPeriod)
+      previousEntry = nextEntry
+      previousSlot = nextSlot
+      lastSlot = nextSlot
+    }
+    if (spanColumns > 1) starts.set(startPeriod, { spanColumns, lastSlot })
+  }
+  return { starts, coveredPeriods }
 }
 
 export function configuredBlocksPerDay(teachingSlots) {
@@ -86,7 +142,7 @@ export function prepareSavedTimetablePdf(run, { collegeName = '', columns: previ
     ? suppliedBlocksPerDay
     : configuredBlocksPerDay(run.teaching_slots)
   if (blocksPerDay === 0) throw new Error('Teaching class details are unavailable for this saved timetable.')
-  const columns = columnsForConfiguredBlocks(sourceColumns, blocksPerDay)
+  const columns = withSequentialClassLabels(columnsForConfiguredBlocks(sourceColumns, blocksPerDay))
 
   const sections = run.sections.map((section) => {
     const entries = run.entries.filter((entry) => entry.section_id === section.section_id)
@@ -97,6 +153,7 @@ export function prepareSavedTimetablePdf(run, { collegeName = '', columns: previ
     const rows = DAY_NAMES.slice(0, dayCount).map((day, index) => {
       const dayNumber = index + 1
       const dayEntries = entries.filter((entry) => Number(entry.day_of_week) === dayNumber)
+      const customSpans = customActivitySpans(dayEntries, columns, dayNumber)
       const cells = columns.map((column, columnIndex) => {
         const daySlot = column.day_slots ? column.day_slots.get(dayNumber) ?? column.day_slots.get(0) : column
         if (column.is_break) return daySlot
@@ -104,6 +161,7 @@ export function prepareSavedTimetablePdf(run, { collegeName = '', columns: previ
           : null
         const period = Number(column.period_number)
         const entry = dayEntries.find((candidate) => Number(candidate.period_number) === period)
+        if (customSpans.coveredPeriods.has(period)) return { continuation: true }
         if (!entry) {
           const continuation = dayEntries.some((candidate) => {
             const start = Number(candidate.period_number)
@@ -111,6 +169,13 @@ export function prepareSavedTimetablePdf(run, { collegeName = '', columns: previ
             return period > start && period < start + count
           })
           return continuation ? { continuation: true } : null
+        }
+        const customSpan = customSpans.starts.get(period)
+        if (customSpan) {
+          const timing = daySlot?.start_time && customSpan.lastSlot?.end_time
+            ? timeRange({ start_time: daySlot.start_time, end_time: customSpan.lastSlot.end_time })
+            : undefined
+          return { ...cellForEntry(entry), ...(timing ? { timing } : {}), spanColumns: customSpan.spanColumns }
         }
         const count = Math.max(1, Number(entry.period_count) || 1)
         let spanColumns = 1
@@ -135,7 +200,7 @@ export function prepareSavedTimetablePdf(run, { collegeName = '', columns: previ
       yearOfStudy: section.year_of_study,
       semester: section.semester_number,
       columns: columns.map((column) => ({
-        label: column.is_break ? 'BREAK' : `Class ${column.period_number}`,
+        label: column.display_label,
         timing: timeRange(column),
         isBreak: column.is_break === true,
       })),
@@ -205,7 +270,7 @@ function cellColors(cell, column) {
   if (column.isBreak && cell) return [241, 245, 249]
   if (cell?.activityType === 'library') return [240, 253, 244]
   if (cell?.activityType === 'no_class') return [255, 247, 237]
-  if (cell?.activityType === 'seminar') return [250, 245, 255]
+  if (cell?.activityType === 'seminar' || cell?.activityType === 'custom') return [250, 245, 255]
   return cell ? [239, 246, 255] : [255, 255, 255]
 }
 

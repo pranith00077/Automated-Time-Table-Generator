@@ -2,7 +2,7 @@
 .faculty-timetable-heading { display:flex; align-items:flex-end; justify-content:space-between; gap:1rem; margin-bottom:1.5rem; }
 .faculty-timetable-heading h1 { margin:.25rem 0; color:#0f172a; }
 .faculty-timetable-heading .page-subtitle { margin:.25rem 0 0; color:#64748b; }
-.faculty-timetable-controls { display:grid; grid-template-columns:repeat(2,minmax(220px,320px)); gap:1rem; padding:1rem; border:1px solid #e2e8f0; border-radius:12px; background:#fff; }
+.faculty-timetable-controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,320px)); gap:1rem; padding:1rem; border:1px solid #e2e8f0; border-radius:12px; background:#fff; }
 .faculty-timetable-controls label { display:grid; gap:.45rem; color:#334155; font-size:.9rem; font-weight:650; }
 .faculty-timetable-controls select { min-height:42px; padding:.55rem .7rem; border:1px solid #cbd5e1; border-radius:7px; background:#fff; color:#0f172a; font:inherit; }
 .faculty-timetable-summary { display:flex; flex-wrap:wrap; gap:.75rem 1.5rem; align-items:center; margin:1.25rem 0 .75rem; color:#475569; }
@@ -12,6 +12,9 @@
 .faculty-timetable-grid th,.faculty-timetable-grid td { border:1px solid #cbd5e1; padding:.55rem; text-align:center; vertical-align:middle; }
 .faculty-timetable-grid thead th { background:#f1f5f9; color:#1e293b; font-size:.85rem; }
 .faculty-timetable-grid thead th small,.faculty-timetable-grid td small { display:block; margin-top:.3rem; color:#64748b; font-size:.72rem; font-weight:500; }
+.faculty-timetable-grid thead th { overflow-wrap:anywhere; }
+.faculty-timetable-grid thead th span { display:block; white-space:nowrap; }
+.faculty-timetable-grid thead th small { line-height:1.15; white-space:normal; }
 .faculty-timetable-grid tbody th { width:95px; background:#f8fafc; color:#334155; }
 .faculty-timetable-grid td { height:96px; font-size:.78rem; }
 .faculty-timetable-grid td strong,.faculty-timetable-grid td span { display:block; overflow-wrap:anywhere; }
@@ -23,6 +26,7 @@
 .faculty-timetable-grid td.scheduled-continuation .timetable-entry-continuation { color:#64748b; font-style:italic; }
 .faculty-timetable-grid td.merged { height:auto; }
 .faculty-timetable-grid .timetable-slot-time { color:#64748b; font-size:.72rem; font-weight:500; }
+.faculty-timetable-grid .faculty-lab-roles { width: 100%; font-size: .68rem; }
 .faculty-timetable-grid .duration-label { color:#1d4ed8; font-size:.74rem; font-weight:700; }
 .faculty-timetable-grid .class-cell strong { margin-bottom:.35rem; color:#1e3a8a; font-size:.83rem; }
 .faculty-timetable-grid .class-cell span { margin-top:.22rem; color:#334155; }

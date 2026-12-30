@@ -30,6 +30,7 @@ from app.schemas.timetable import (
 from app.services.timetable_validation import validate_timetable_inputs
 from app.services.time_intervals import intervals_overlap
 from app.services.saved_conflicts import saved_cross_branch_occupancies
+from app.services.laboratory_faculty import load_laboratory_assignments
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,7 @@ class _Placement:
     section: dict[str, Any]
     subject: dict[str, Any]
     faculty: dict[str, Any] | None
+    assistants: tuple[dict[str, Any], ...]
     room: dict[str, Any] | None
     slots: tuple[tuple[int, int], ...]
 
@@ -133,7 +135,9 @@ def _session_pair_analysis(blocks: list[SessionBlockDiagnostic]) -> list[Session
                     reasons = set()
                     if overlap and first.section_id == second.section_id:
                         reasons.add("Section overlap")
-                    if overlap and left.faculty_id is not None and left.faculty_id == right.faculty_id:
+                    left_faculty_ids = set(left.assistant_faculty_ids) | ({left.faculty_id} if left.faculty_id is not None else set())
+                    right_faculty_ids = set(right.assistant_faculty_ids) | ({right.faculty_id} if right.faculty_id is not None else set())
+                    if overlap and left_faculty_ids & right_faculty_ids:
                         reasons.add("Same faculty at the same time")
                     if overlap and left.classroom_id is not None and left.classroom_id == right.classroom_id:
                         reasons.add("Same classroom at the same time")
@@ -177,6 +181,7 @@ def _diagnostic_snapshot(
     rooms_by_id: dict[str, dict[str, Any]],
     teaching_slots: dict[tuple[int, int], dict[str, Any]],
     fixed_activity_slots: dict[str, set[tuple[int, int]]],
+    lab_assignments_by_offering: dict[tuple[str, str], dict[str, Any]] | None = None,
 ) -> TimetableGenerationDiagnostics:
     teaching_keys = set(teaching_slots)
     section_reports: list[SectionPeriodDiagnostic] = []
@@ -228,16 +233,26 @@ def _diagnostic_snapshot(
 
             periods = _as_int(subject.get("periods_per_week"))
             consecutive = _as_int(subject.get("consecutive_periods"), 1)
-            assigned = [] if faculty_free else faculty_for_subject.get(subject_id, [])
+            lab_assignment = (lab_assignments_by_offering or {}).get((section_id, subject_id)) if subject_type == "lab" else None
+            lab_faculty_ids = [str((lab_assignment or {}).get("primary_faculty_id") or ""), *(lab_assignment or {}).get("assistant_faculty_ids", [])]
+            assigned = [] if faculty_free else (
+                [active_faculty[faculty_id] for faculty_id in lab_faculty_ids if faculty_id in active_faculty]
+                if subject_type == "lab" else faculty_for_subject.get(subject_id, [])
+            )
             eligible = []
-            for faculty in assigned:
-                faculty_id = str(faculty["id"])
-                faculty_slots = available.get(faculty_id, set()) & teaching_keys
-                if len(faculty_slots) < periods:
-                    continue
-                if subject_type == "lab" and not _consecutive_starts(faculty_slots, teaching_slots, consecutive):
-                    continue
-                eligible.append(faculty)
+            if subject_type == "lab":
+                if lab_assignment and len(assigned) == len(lab_faculty_ids) and lab_faculty_ids and all(
+                    len(available.get(str(faculty["id"]), set()) & teaching_keys) >= periods
+                    and _consecutive_starts(available.get(str(faculty["id"]), set()) & teaching_keys, teaching_slots, consecutive)
+                    for faculty in assigned
+                ):
+                    eligible = assigned
+            else:
+                for faculty in assigned:
+                    faculty_id = str(faculty["id"])
+                    faculty_slots = available.get(faculty_id, set()) & teaching_keys
+                    if len(faculty_slots) >= periods:
+                        eligible.append(faculty)
 
             candidate_counts = []
             candidate_starts_per_block = []
@@ -250,10 +265,14 @@ def _diagnostic_snapshot(
                     day, start_period = block[0]
                     if any(key in fixed_activity_slots.get(section_id, set()) for key in block):
                         continue
-                    available_assignees = [
-                        faculty for faculty in assigned
-                        if all(key in available.get(str(faculty["id"]), set()) for key in block)
-                    ] if room_valid else []
+                    if not room_valid:
+                        available_assignees = []
+                    elif subject_type == "lab":
+                        available_assignees = [assigned[0]] if eligible and all(
+                            all(key in available.get(str(faculty["id"]), set()) for key in block) for faculty in assigned
+                        ) else []
+                    else:
+                        available_assignees = [faculty for faculty in assigned if all(key in available.get(str(faculty["id"]), set()) for key in block)]
                     if faculty_free and room_valid:
                         candidate_count += 1
                         candidate_starts.append(f"Day {day}, periods {', '.join(str(key[1]) for key in block)}")
@@ -272,6 +291,7 @@ def _diagnostic_snapshot(
                             period_count=block_length,
                             slot_periods=[key[1] for key in block],
                             faculty_id=UUID(str(faculty["id"])),
+                            assistant_faculty_ids=[UUID(str(item["id"])) for item in (assigned if subject_type == "lab" else []) if str(item["id"]) != str(faculty["id"])],
                             classroom_id=UUID(room_id) if room_id else None,
                         ) for faculty in available_assignees)
                 candidate_counts.append(candidate_count)
@@ -322,6 +342,12 @@ def _diagnostic_snapshot(
             continue
         for faculty in faculty_rows:
             active_assignments_by_faculty[str(faculty["id"])].add(subject_id)
+    for (section_id, subject_id), assignment in (lab_assignments_by_offering or {}).items():
+        if section_id not in selected_subjects or not any(str(row.get("id")) == subject_id for row in selected_subjects[section_id]):
+            continue
+        for faculty_id in [str(assignment.get("primary_faculty_id") or ""), *assignment.get("assistant_faculty_ids", [])]:
+            if faculty_id in active_faculty:
+                active_assignments_by_faculty[faculty_id].add(subject_id)
 
     faculty_reports = []
     for faculty_id, faculty in active_faculty.items():
@@ -363,8 +389,9 @@ def _collect_data(client: Client, section_ids: list[UUID], branch_id: UUID) -> d
     sections = [row for row in _rows(client, "class_sections", "id, academic_year_id, branch_id, year_of_study, semester_number, section_name, student_count, fixed_classroom_id") if str(row.get("id")) in section_id_strings]
     academic_years = _rows(client, "academic_years", "id, name, is_active")
     branches = _rows(client, "branches", "id, code, name")
-    subjects = _rows(client, "subjects", "id, subject_code, subject_name, branch_id, year_of_study, semester_number, subject_type, activity_type, periods_per_week, consecutive_periods, is_active, classroom_id")
+    subjects = _rows(client, "subjects", "id, subject_code, subject_name, abbreviation, branch_id, year_of_study, semester_number, subject_type, activity_type, periods_per_week, consecutive_periods, is_active, classroom_id")
     faculty = _rows(client, "faculty", "id, full_name, max_weekly_periods, is_active")
+    faculty_branches = _rows(client, "faculty_branches", "faculty_id, branch_id")
     assignments = _rows(client, "faculty_subjects", "faculty_id, subject_id")
     availability = _rows(client, "faculty_availability", "faculty_id, day_of_week, period_number, is_available")
     classrooms = _rows(client, "classrooms", "id, room_code, room_name, room_type, capacity, is_active")
@@ -380,7 +407,7 @@ def _collect_data(client: Client, section_ids: list[UUID], branch_id: UUID) -> d
     try:
         section_activities = (
             client.table("section_activity_assignments")
-            .select("id, section_id, time_slot_id, day_of_week, period_number, activity_type")
+            .select("id, section_id, time_slot_id, day_of_week, period_number, activity_type, custom_activity_id, custom_activity_name")
             .in_("section_id", list(section_id_strings))
             .execute()
             .data
@@ -391,7 +418,19 @@ def _collect_data(client: Client, section_ids: list[UUID], branch_id: UUID) -> d
             status_code=503,
             detail="Could not load 'section_activity_assignments' for the selected sections. Check the signed-in administrator's RLS access and table columns.",
         ) from None
-    return {"sections": sections, "academic_years": academic_years, "branches": branches, "subjects": subjects, "faculty": faculty, "assignments": assignments, "availability": availability, "classrooms": classrooms, "slots": slots, "section_activities": section_activities}
+    lab_offerings = {
+        (str(section.get("id")), str(subject.get("id")))
+        for section in sections for subject in subjects
+        if subject.get("is_active") is True
+        and str(subject.get("subject_type") or "").lower() == "lab"
+        and str(subject.get("activity_type") or "normal").lower() == "normal"
+        and str(section.get("branch_id")) == str(subject.get("branch_id"))
+        and _as_int(section.get("year_of_study"), -1) == _as_int(subject.get("year_of_study"), -2)
+        and _as_int(section.get("semester_number"), -1) == _as_int(subject.get("semester_number"), -2)
+    }
+    lab_assignments = load_laboratory_assignments(client, [section_id for section_id, _ in lab_offerings]) if lab_offerings else []
+    lab_assignments = [row for row in lab_assignments if (row["section_id"], row["subject_id"]) in lab_offerings]
+    return {"sections": sections, "academic_years": academic_years, "branches": branches, "subjects": subjects, "faculty": faculty, "faculty_branches": faculty_branches, "assignments": assignments, "lab_assignments": lab_assignments, "availability": availability, "classrooms": classrooms, "slots": slots, "section_activities": section_activities}
 
 
 def _validate_generated_entries(
@@ -414,12 +453,17 @@ def _validate_generated_entries(
         (str(row.get("faculty_id")), str(row.get("subject_id")))
         for row in data["assignments"]
     }
+    lab_assignments_by_offering = {
+        (str(row.get("section_id")), str(row.get("subject_id"))): row
+        for row in data.get("lab_assignments", [])
+    }
+    branch_eligibility = {(str(row.get("faculty_id")), str(row.get("branch_id"))) for row in data.get("faculty_branches", [])}
     availability = {
         (str(row.get("faculty_id")), _as_int(row.get("day_of_week")), _as_int(row.get("period_number")))
         for row in data["availability"] if row.get("is_available") is True
     }
     slots_by_id = {str(row.get("id")): row for row in data["slots"] if row.get("id") is not None}
-    fixed_assignments: dict[str, tuple[str, int, int, str]] = {}
+    fixed_assignments: dict[str, tuple[str, int, int, str, str | None, str | None]] = {}
     for assignment in data["section_activities"]:
         slot = slots_by_id.get(str(assignment.get("time_slot_id")))
         if slot and str(assignment.get("section_id")) in sections_by_id:
@@ -428,6 +472,8 @@ def _validate_generated_entries(
                 _as_int(slot.get("day_of_week")),
                 _as_int(slot.get("period_number")),
                 str(assignment.get("activity_type") or "").lower(),
+                str(assignment.get("custom_activity_id")) if assignment.get("custom_activity_id") else None,
+                str(assignment.get("custom_activity_name")) if assignment.get("custom_activity_name") is not None else None,
             )
 
     section_occupancy: dict[tuple[str, int, int], list[GeneratedTimetableEntry]] = defaultdict(list)
@@ -450,14 +496,16 @@ def _validate_generated_entries(
         if assignment_id:
             expected = fixed_assignments.get(assignment_id)
             actual = (section_id, entry.day_of_week, entry.period_number, entry.activity_type)
-            if expected != actual:
+            if expected is None or expected[:4] != actual:
                 issues.append(ValidationIssue(code="generated_section_activity_mismatch", message=f"Generated section activity {assignment_id} does not match its current assignment, day, period, or type.", severity="error", section_id=entry.section_id))
             else:
                 seen_fixed_ids.add(assignment_id)
-                expected_name = {"library": "Library", "no_class": "No Class", "seminar": "Seminar"}.get(expected[3], "Section activity")
+                expected_name = expected[5] or {"library": "Library", "no_class": "No Class", "seminar": "Seminar"}.get(expected[3], "Section activity")
                 if entry.subject_name != expected_name:
                     issues.append(ValidationIssue(code="generated_section_activity_name", message=f"Generated activity label for assignment {assignment_id} does not match its current type.", severity="error", section_id=entry.section_id))
-            if entry.period_count != 1 or entry.faculty_id is not None or entry.classroom_id is not None:
+                if entry.custom_activity_id != (UUID(expected[4]) if expected[4] else None) or entry.custom_activity_name != expected[5]:
+                    issues.append(ValidationIssue(code="generated_custom_activity_mismatch", message=f"Generated custom activity details for assignment {assignment_id} do not match its current assignment.", severity="error", section_id=entry.section_id))
+            if entry.period_count != 1 or entry.faculty_id is not None or entry.assistant_faculty or entry.classroom_id is not None:
                 issues.append(ValidationIssue(code="generated_section_activity_resources", message=f"Fixed section activity {assignment_id} must occupy one period and cannot have faculty or classroom assignments.", severity="error", section_id=entry.section_id))
         elif entry.activity_type != "normal":
             issues.append(ValidationIssue(code="generated_unassigned_activity", message=f"Generated {entry.subject_name} is not linked to a current section activity assignment.", severity="error", section_id=entry.section_id, subject_id=entry.subject_id))
@@ -472,6 +520,14 @@ def _validate_generated_entries(
                 if entry.subject_type != str(subject.get("subject_type") or "").lower() or entry.activity_type != "normal":
                     issues.append(ValidationIssue(code="generated_subject_type_mismatch", message=f"Generated type for subject {subject.get('subject_code') or subject_id} does not match its current subject record.", severity="error", section_id=entry.section_id, subject_id=entry.subject_id))
                 actual_blocks[(section_id, subject_id)].append(entry.period_count)
+                is_lab = str(subject.get("subject_type") or "").lower() == "lab"
+                lab_assignment = lab_assignments_by_offering.get((section_id, subject_id))
+                expected_assistants = sorted((lab_assignment or {}).get("assistant_faculty_ids", []))
+                actual_assistants = [str(item.faculty_id) for item in entry.assistant_faculty]
+                if is_lab and (not lab_assignment or str(entry.faculty_id or "") != str((lab_assignment or {}).get("primary_faculty_id") or "") or sorted(actual_assistants) != expected_assistants or len(actual_assistants) != len(set(actual_assistants))):
+                    issues.append(ValidationIssue(code="generated_lab_faculty_mismatch", message=f"Primary and assistant faculty for laboratory subject {subject.get('subject_code') or subject_id} do not match its current section-specific assignment.", severity="error", section_id=entry.section_id, subject_id=entry.subject_id))
+                if not is_lab and entry.assistant_faculty:
+                    issues.append(ValidationIssue(code="generated_theory_assistant_faculty", message=f"Theory subject {subject.get('subject_code') or subject_id} cannot contain assistant faculty assignments.", severity="error", section_id=entry.section_id, subject_id=entry.subject_id))
                 expected_room_id = str(subject.get("classroom_id") or section.get("fixed_classroom_id") or "")
                 if not entry.faculty_id:
                     issues.append(ValidationIssue(code="generated_subject_without_faculty", message=f"Subject {subject.get('subject_code') or subject_id} has no faculty in the generated entry.", severity="error", section_id=entry.section_id, subject_id=entry.subject_id))
@@ -482,8 +538,22 @@ def _validate_generated_entries(
                         issues.append(ValidationIssue(code="generated_inactive_faculty", message=f"Generated faculty {entry.faculty_id} is missing or inactive.", severity="error", section_id=entry.section_id, subject_id=entry.subject_id, faculty_id=entry.faculty_id))
                     elif entry.faculty_name != str(faculty.get("full_name") or ""):
                         issues.append(ValidationIssue(code="generated_stale_faculty_name", message=f"Generated faculty details for {faculty.get('full_name') or faculty_id} do not match the current faculty record.", severity="error", section_id=entry.section_id, subject_id=entry.subject_id, faculty_id=entry.faculty_id))
-                    if (faculty_id, subject_id) not in faculty_subject_pairs:
+                    if not is_lab and (faculty_id, subject_id) not in faculty_subject_pairs:
                         issues.append(ValidationIssue(code="generated_unassigned_faculty", message=f"Faculty {entry.faculty_name or entry.faculty_id} is not currently assigned to subject {entry.subject_code or subject_id}.", severity="error", section_id=entry.section_id, subject_id=entry.subject_id, faculty_id=entry.faculty_id))
+                    if is_lab and lab_assignment and faculty_id != str(lab_assignment.get("primary_faculty_id")):
+                        issues.append(ValidationIssue(code="generated_wrong_lab_primary", message=f"Faculty {entry.faculty_name or entry.faculty_id} is not the assigned primary faculty for laboratory subject {entry.subject_code or subject_id}.", severity="error", section_id=entry.section_id, subject_id=entry.subject_id, faculty_id=entry.faculty_id))
+                    if is_lab and (faculty_id, str(section.get("branch_id"))) not in branch_eligibility:
+                        issues.append(ValidationIssue(code="generated_lab_primary_branch_ineligible", message=f"Primary faculty {entry.faculty_name or faculty_id} is not eligible for this section's branch.", severity="error", section_id=entry.section_id, subject_id=entry.subject_id, faculty_id=entry.faculty_id))
+                if is_lab:
+                    for assistant in entry.assistant_faculty:
+                        assistant_id = str(assistant.faculty_id)
+                        member = faculty_by_id.get(assistant_id)
+                        if not member or member.get("is_active") is not True:
+                            issues.append(ValidationIssue(code="generated_inactive_assistant_faculty", message=f"Assistant faculty {assistant_id} is missing or inactive.", severity="error", section_id=entry.section_id, subject_id=entry.subject_id, faculty_id=assistant.faculty_id))
+                        elif assistant.faculty_name != str(member.get("full_name") or ""):
+                            issues.append(ValidationIssue(code="generated_stale_assistant_faculty_name", message=f"Generated assistant faculty details for {assistant_id} do not match the current faculty record.", severity="error", section_id=entry.section_id, subject_id=entry.subject_id, faculty_id=assistant.faculty_id))
+                        if (assistant_id, str(section.get("branch_id"))) not in branch_eligibility:
+                            issues.append(ValidationIssue(code="generated_lab_assistant_branch_ineligible", message=f"Assistant faculty {assistant.faculty_name or assistant_id} is not eligible for this section's branch.", severity="error", section_id=entry.section_id, subject_id=entry.subject_id, faculty_id=assistant.faculty_id))
                 if not entry.classroom_id or str(entry.classroom_id) != expected_room_id:
                     issues.append(ValidationIssue(code="generated_wrong_classroom", message=f"Subject {subject.get('subject_code') or subject_id} does not use its current resolved classroom assignment.", severity="error", section_id=entry.section_id, subject_id=entry.subject_id, classroom_id=entry.classroom_id))
                 else:
@@ -520,6 +590,12 @@ def _validate_generated_entries(
                 faculty_load[faculty_id] += 1
                 if (faculty_id, day, period) not in availability:
                     issues.append(ValidationIssue(code="generated_faculty_unavailable", message=f"{entry.faculty_name or entry.faculty_id} is unavailable on day {day}, period {period} for {entry.subject_code or entry.subject_name}.", severity="error", section_id=entry.section_id, subject_id=entry.subject_id, faculty_id=entry.faculty_id))
+            for assistant in entry.assistant_faculty:
+                assistant_id = str(assistant.faculty_id)
+                faculty_occupancy[(assistant_id, day, period)].append(entry)
+                faculty_load[assistant_id] += 1
+                if (assistant_id, day, period) not in availability:
+                    issues.append(ValidationIssue(code="generated_assistant_unavailable", message=f"Assistant faculty {assistant.faculty_name or assistant_id} is unavailable on day {day}, period {period} for {entry.subject_code or entry.subject_name}.", severity="error", section_id=entry.section_id, subject_id=entry.subject_id, faculty_id=assistant.faculty_id))
             if entry.classroom_id:
                 room_occupancy[(str(entry.classroom_id), day, period)].append(entry)
 
@@ -582,6 +658,10 @@ def _entries_for_solution(
             activity_type=str(placement.subject.get("activity_type") or "normal").lower(),
             faculty_id=UUID(str(placement.faculty["id"])) if placement.faculty else None,
             faculty_name=str(placement.faculty.get("full_name") or "") if placement.faculty else None,
+            assistant_faculty=[{
+                "faculty_id": UUID(str(assistant["id"])),
+                "faculty_name": str(assistant.get("full_name") or ""),
+            } for assistant in placement.assistants],
             classroom_id=UUID(str(placement.room["id"])) if placement.room else None,
             room_code=str(placement.room.get("room_code") or "") if placement.room else None,
             room_name=str(placement.room.get("room_name") or "") if placement.room else None,
@@ -597,7 +677,9 @@ def _entries_for_solution(
             section_id=UUID(str(activity["section_id"])),
             section_name=str(sections_by_id[str(activity["section_id"])].get("section_name") or ""),
             section_activity_assignment_id=UUID(str(activity["id"])),
-            subject_name={"library": "Library", "no_class": "No Class", "seminar": "Seminar"}.get(activity_type, "Section activity"),
+            custom_activity_id=UUID(str(activity["custom_activity_id"])) if activity.get("custom_activity_id") else None,
+            custom_activity_name=activity.get("custom_activity_name"),
+            subject_name=activity.get("custom_activity_name") or {"library": "Library", "no_class": "No Class", "seminar": "Seminar"}.get(activity_type, "Section activity"),
             activity_type=activity_type,
             day_of_week=_as_int(slot.get("day_of_week")),
             period_number=_as_int(slot.get("period_number")),
@@ -619,6 +701,7 @@ def _candidate_signature(entries: list[GeneratedTimetableEntry]) -> tuple[tuple[
         entry.period_number,
         entry.period_count,
         str(entry.faculty_id or ""),
+        tuple(sorted(str(item.faculty_id) for item in entry.assistant_faculty)),
         str(entry.classroom_id or ""),
     ) for entry in entries))
 
@@ -637,7 +720,12 @@ def _register_feedback_candidate(
     candidate_snapshot: dict[str, Any],
 ) -> None:
     """Preserve real selected-candidate features for later authenticated review."""
-    faculty_ids = sorted({str(entry.faculty_id) for entry in entries if entry.faculty_id is not None})
+    faculty_ids = sorted({
+        faculty_id
+        for entry in entries
+        for faculty_id in ([str(entry.faculty_id)] if entry.faculty_id is not None else [])
+        + [str(item.faculty_id) for item in entry.assistant_faculty]
+    })
     try:
         client.table("timetable_generation_candidates").insert({
             "generation_group_id": str(generation_group_id),
@@ -713,11 +801,16 @@ def generate_timetable_preview(
 
     active_faculty = {str(row["id"]): row for row in data["faculty"] if row.get("is_active") is True}
     faculty_for_subject: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    subjects_by_id = {str(row.get("id")): row for row in data["subjects"]}
     for assignment in data["assignments"]:
         faculty = active_faculty.get(str(assignment.get("faculty_id")))
-        subject = next((row for row in data["subjects"] if str(row.get("id")) == str(assignment.get("subject_id"))), None)
-        if faculty and (str((subject or {}).get("activity_type") or "normal").lower() == "normal"):
+        subject = subjects_by_id.get(str(assignment.get("subject_id")))
+        if faculty and (str((subject or {}).get("activity_type") or "normal").lower() == "normal") and str((subject or {}).get("subject_type") or "").lower() != "lab":
             faculty_for_subject[str(assignment.get("subject_id"))].append(faculty)
+    lab_assignments_by_offering = {
+        (str(row.get("section_id")), str(row.get("subject_id"))): row
+        for row in data.get("lab_assignments", [])
+    }
 
     teaching_slots: dict[tuple[int, int], dict[str, Any]] = {}
     slots_by_id: dict[str, dict[str, Any]] = {}
@@ -770,6 +863,7 @@ def generate_timetable_preview(
         rooms_by_id,
         teaching_slots,
         fixed_activity_slots,
+        lab_assignments_by_offering,
     )
     model = cp_model.CpModel()
     constraint_groups = {
@@ -801,7 +895,10 @@ def generate_timetable_preview(
                 and (faculty_free or str(room.get("room_type", "")).lower() == ("lab" if subject_type == "lab" else "classroom"))
                 and _as_int(room.get("capacity")) >= _as_int(section.get("student_count"))
             )]
-            eligible_faculty = [None] if faculty_free else faculty_for_subject.get(subject_id, [])
+            lab_assignment = lab_assignments_by_offering.get((section_id, subject_id)) if subject_type == "lab" else None
+            lab_primary = active_faculty.get(str((lab_assignment or {}).get("primary_faculty_id")))
+            lab_assistants = tuple(active_faculty[faculty_id] for faculty_id in (lab_assignment or {}).get("assistant_faculty_ids", []) if faculty_id in active_faculty)
+            eligible_faculty = [None] if faculty_free else ([lab_primary] if lab_primary else [] if subject_type == "lab" else faculty_for_subject.get(subject_id, []))
             for block_index, block_length in enumerate(period_blocks):
                 candidates: list[_Placement] = []
                 saved_conflict_reasons: set[str] = set()
@@ -818,13 +915,17 @@ def generate_timetable_preview(
                     for member in eligible_faculty:
                         if member is not None and not all(key in available.get(str(member["id"]), set()) for key in block_keys):
                             continue
+                        if subject_type == "lab" and (not lab_assignment or len(lab_assistants) != len(lab_assignment.get("assistant_faculty_ids", [])) or not lab_assistants):
+                            continue
+                        if subject_type == "lab" and any(not all(key in available.get(str(assistant["id"]), set()) for key in block_keys) for assistant in lab_assistants):
+                            continue
                         for room in compatible_rooms:
                             conflicts = [
                                 (saved, resource)
                                 for saved in saved_occupancies
                                 if intervals_overlap(candidate_interval, saved)
                                 for resource, matches in (
-                                    ("faculty", member is not None and saved.get("faculty_id") == str(member["id"])),
+                                    ("faculty", member is not None and bool({str(member["id"]), *(str(assistant["id"]) for assistant in lab_assistants)} & set(saved.get("faculty_ids", [saved.get("faculty_id")])))),
                                     ("classroom", room is not None and saved.get("classroom_id") == str(room["id"])),
                                 )
                                 if matches
@@ -835,7 +936,7 @@ def generate_timetable_preview(
                                         f"Day {day}, periods {', '.join(str(key[1]) for key in block_keys)}: {resource} overlaps saved branch {saved.get('branch_id')} run {saved.get('run_id')} ({_clock(saved.get('start_time'))}-{_clock(saved.get('end_time'))})."
                                     )
                                 continue
-                            candidates.append(_Placement(section, subject, member, room, block_keys))
+                            candidates.append(_Placement(section, subject, member, lab_assistants if subject_type == "lab" else (), room, block_keys))
                 block_report = next((
                     report for report in diagnostics.session_blocks
                     if str(report.section_id) == section_id
@@ -862,10 +963,14 @@ def generate_timetable_preview(
                         section_occupancy[(section_id, key)].append(variable)
                         if candidate.faculty is not None:
                             faculty_occupancy[(str(candidate.faculty["id"]), key)].append(variable)
+                        for assistant in candidate.assistants:
+                            faculty_occupancy[(str(assistant["id"]), key)].append(variable)
                         if candidate.room is not None:
                             room_occupancy[(str(candidate.room["id"]), key)].append(variable)
                     if candidate.faculty is not None:
                         faculty_load[str(candidate.faculty["id"])].append(block_length * variable)
+                    for assistant in candidate.assistants:
+                        faculty_load[str(assistant["id"])].append(block_length * variable)
                 model.Add(sum(block_vars) == 1).OnlyEnforceIf(session_assumption)
 
     if no_candidate_messages:

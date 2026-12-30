@@ -26,6 +26,23 @@ test('a consecutive teaching entry can cross breaks without swallowing break cel
   assert.equal(cells[5].props.className, 'timetable-break-column')
 })
 
+test('a normal timetable cell displays only its abbreviation, falling back to subject name', () => {
+  const row = TimetableDayRow({
+    day: 'Monday', dayNumber: 1,
+    entries: [{ id: 'subject', day_of_week: 1, period_number: 1, period_count: 1, subject_code: 'CS301', subject_name: 'Artificial Intelligence', abbreviation: 'AI', faculty_name: 'Dr. Faculty', room_name: 'Room 1' }],
+    periods: [{ period_number: 1, slot_order: 1, is_break: false }],
+  })
+  const cell = row.props.children[1]
+  assert.equal(cell.props.children[1][0].props.children, 'AI')
+
+  const fallbackRow = TimetableDayRow({
+    day: 'Monday', dayNumber: 1,
+    entries: [{ id: 'subject', day_of_week: 1, period_number: 1, period_count: 1, subject_code: 'CS302', subject_name: 'Operating Systems', abbreviation: '' }],
+    periods: [{ period_number: 1, slot_order: 1, is_break: false }],
+  })
+  assert.equal(fallbackRow.props.children[1].props.children[1][0].props.children, 'Operating Systems')
+})
+
 test('a faculty lab session spanning three consecutive classes renders once in one merged cell', () => {
   let contentRenderCount = 0
   const row = TimetableDayRow({

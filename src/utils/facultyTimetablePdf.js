@@ -1,5 +1,7 @@
 import { buildTimetableColumns } from './timetableColumns.js'
 import { BRAND_SUBTITLE } from '../branding.js'
+import { getTimetableSubjectLabel } from './timetableSubjectLabel.js'
+import { formatTimetableSlotTiming, formatTimetableTimeRange, withSequentialClassLabels } from './timetableDisplayFormatting.js'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 const MARGIN = 5
@@ -12,7 +14,7 @@ const BREAK_FONT = 9.5
 
 export function prepareFacultyTimetablePdf(data, { collegeName = '' } = {}) {
   if (!data?.academic_year || !data?.faculty) throw new Error('Select an academic year and faculty member first.')
-  const columns = buildTimetableColumns((data.periods || []).filter((slot) => !slot.is_break), (data.periods || []).filter((slot) => slot.is_break))
+  const columns = withSequentialClassLabels(buildTimetableColumns((data.periods || []).filter((slot) => !slot.is_break), (data.periods || []).filter((slot) => slot.is_break)))
   if (!columns.length) throw new Error('Class details are unavailable for this saved timetable.')
   const conflictIds = new Set((data.conflicts || []).flatMap((conflict) => [conflict.first_entry_id, conflict.second_entry_id]))
   const entries = (data.entries || []).map((entry) => ({ ...entry, hasConflict: conflictIds.has(entry.id) }))
@@ -25,13 +27,15 @@ export function prepareFacultyTimetablePdf(data, { collegeName = '' } = {}) {
   return {
     collegeName: String(collegeName || '').trim(),
     academicYear: data.academic_year.name || 'Academic year unavailable',
+    yearOfStudy: data.year_of_study ?? null,
+    semesterNumber: data.semester_number ?? null,
     facultyName: data.faculty.full_name || 'Faculty',
-    columns: columns.map((column) => ({ ...column, label: column.is_break ? 'BREAK' : `Class ${column.period_number}` })),
+    columns: columns.map((column) => ({ ...column, label: column.display_label, timing: formatTimetableSlotTiming(column) })),
     rows: DAYS.slice(0, Math.max(6, ...columns.map((column) => Number(column.day_of_week) || 0))).map((day, index) => ({
       day, dayNumber: index + 1,
       cells: columns.map((column) => {
         const daySlot = column.day_slots ? column.day_slots.get(index + 1) ?? column.day_slots.get(0) : column
-        if (column.is_break) return daySlot ? { kind: 'break', timing: `${daySlot.start_time || ''}-${daySlot.end_time || ''}` } : { kind: 'free' }
+        if (column.is_break) return daySlot ? { kind: 'break', timing: formatTimetableTimeRange(daySlot, '-') } : { kind: 'free' }
         const entry = entryByCell.get(`${index + 1}:${column.period_number}`)
         return entry ? { ...entry, start_time: daySlot?.start_time, end_time: daySlot?.end_time, kind: 'class' }
           : { kind: 'free', start_time: daySlot?.start_time, end_time: daySlot?.end_time }
@@ -52,11 +56,12 @@ function cellLines(doc, cell, width, subjectFont) {
   if (cell.kind !== 'class') return []
   const detailFont = Math.max(0.5, subjectFont - 0.25)
   const contentWidth = width - CELL_PADDING * 2
-  const subject = wrap(doc, cell.subject_name || 'Scheduled subject', subjectFont, contentWidth, true)
+  const subject = wrap(doc, getTimetableSubjectLabel(cell), subjectFont, contentWidth, true)
   const details = [
     [cell.branch_name, cell.section_name].filter(Boolean).join(' / '),
     cell.classroom ? `Room ${cell.classroom}` : '',
-    `${cell.start_time || ''}-${cell.end_time || ''}`,
+    formatTimetableTimeRange(cell, '-'),
+    cell.faculty_role ? `Your role: ${cell.faculty_role}` : '',
     Number(cell.period_count) > 1 ? `${cell.period_count} classes` : '',
     cell.hasConflict ? 'SCHEDULING CONFLICT' : '',
   ].filter(Boolean).flatMap((value) => wrap(doc, value, detailFont, contentWidth, value === 'SCHEDULING CONFLICT'))
@@ -126,8 +131,10 @@ function drawHeading(doc, prepared, pageWidth) {
   const facultyFont = fitHeading(prepared.facultyName, PERSON_FONT)
   doc.setFont('helvetica', 'bold'); doc.setFontSize(facultyFont)
   doc.text(prepared.facultyName, pageWidth / 2, 21, { align: 'center', maxWidth: pageWidth - MARGIN * 2 })
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(fitHeading(`Academic year: ${prepared.academicYear}`, 9))
-  doc.text(`Academic year: ${prepared.academicYear}`, pageWidth / 2, 26, { align: 'center', maxWidth: pageWidth - MARGIN * 2 })
+  const yearLabel = prepared.yearOfStudy ? ` · ${['', '1st', '2nd', '3rd', '4th'][Number(prepared.yearOfStudy)]} Year` : ''
+  const academicPeriod = `Academic session: ${prepared.academicYear}${yearLabel}${prepared.semesterNumber ? ` · Semester ${prepared.semesterNumber}` : ''}`
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(fitHeading(academicPeriod, 9))
+  doc.text(academicPeriod, pageWidth / 2, 26, { align: 'center', maxWidth: pageWidth - MARGIN * 2 })
 }
 
 function drawPage(doc, prepared, columns, layout, pageWidth, pageHeight) {
@@ -143,9 +150,9 @@ function drawPage(doc, prepared, columns, layout, pageWidth, pageHeight) {
     drawBox(doc, x, tableTop, column.width, headerHeight, column.is_break ? [226, 232, 240] : [241, 245, 249])
     doc.setFont('helvetica', 'bold'); doc.setFontSize(column.is_break ? BREAK_FONT : PERIOD_FONT)
     doc.text(column.is_break ? 'BREAK' : `Class ${column.period_number}`, x + column.width / 2, tableTop + 5.3, { align: 'center', maxWidth: column.width - 1.5 })
-    if (column.start_time || column.end_time) {
+    if (column.timing) {
       doc.setFont('helvetica', 'normal'); doc.setFontSize(6.7)
-      doc.text(`${column.start_time || ''}-${column.end_time || ''}`, x + column.width / 2, tableTop + 10, { align: 'center', maxWidth: column.width - 1.5 })
+      doc.text(column.timing, x + column.width / 2, tableTop + 10, { align: 'center', maxWidth: column.width - 1.5 })
     }
     x += column.width
   })
@@ -204,7 +211,7 @@ export async function createFacultyTimetablePdfDocument(data, options = {}) {
 
 export async function downloadFacultyTimetablePdf(data, options = {}) {
   const { doc, prepared } = await createFacultyTimetablePdfDocument(data, options)
-  const filename = `${prepared.facultyName}-${prepared.academicYear}`.normalize('NFKD').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'faculty-timetable'
+  const filename = `${prepared.facultyName}-${prepared.academicYear}${prepared.yearOfStudy ? `-${prepared.yearOfStudy}Year` : ''}${prepared.semesterNumber ? `-Semester-${prepared.semesterNumber}` : ''}`.normalize('NFKD').replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-|-$/g, '').slice(0, 80) || 'faculty-timetable'
   doc.save(`${filename}.pdf`)
   return prepared
 }

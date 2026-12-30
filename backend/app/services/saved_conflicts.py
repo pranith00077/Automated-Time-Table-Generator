@@ -92,10 +92,15 @@ def saved_cross_branch_occupancies(
             continue
         interval = _entry_interval(run, entry)
         if interval:
+            snapshot = entry.get("entry_snapshot") if isinstance(entry.get("entry_snapshot"), dict) else {}
+            assistant_ids = [str(item.get("faculty_id")) for item in snapshot.get("assistant_faculty", []) if isinstance(item, dict) and item.get("faculty_id")]
+            faculty_ids = [str(entry["faculty_id"])] if entry.get("faculty_id") else []
+            faculty_ids.extend(assistant_ids)
             occupied.append({
                 **interval,
                 "branch_id": resolved_branch,
                 "faculty_id": str(entry["faculty_id"]) if entry.get("faculty_id") else None,
+                "faculty_ids": sorted(set(faculty_ids)),
                 "classroom_id": str(entry["classroom_id"]) if entry.get("classroom_id") else None,
                 "run_id": str(run["id"]),
             })
@@ -108,7 +113,9 @@ def cross_branch_resource_conflicts(candidates: list[dict[str, Any]], occupied: 
         for saved in occupied:
             if not intervals_overlap(candidate, saved):
                 continue
-            if candidate.get("faculty_id") and candidate.get("faculty_id") == saved.get("faculty_id"):
+            candidate_faculty = set(candidate.get("faculty_ids") or ([candidate.get("faculty_id")] if candidate.get("faculty_id") else []))
+            saved_faculty = set(saved.get("faculty_ids") or ([saved.get("faculty_id")] if saved.get("faculty_id") else []))
+            if candidate_faculty & saved_faculty:
                 conflicts.append((candidate, saved, "faculty"))
             if candidate.get("classroom_id") and candidate.get("classroom_id") == saved.get("classroom_id"):
                 conflicts.append((candidate, saved, "classroom"))

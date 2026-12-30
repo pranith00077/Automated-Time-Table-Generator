@@ -176,6 +176,7 @@ function ClassroomsPage() {
     setEditingId(room.id)
     setFormOpen(true)
     setMessage(null)
+    requestClassroomFormFocus()
   }
 
   async function submitRoom(event) {

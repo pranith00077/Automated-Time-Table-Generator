@@ -21,6 +21,7 @@ LAB_ROOM_ID = "55555555-5555-4555-8555-555555555555"
 EXTRA_SLOT_ID = "88888888-8888-4888-8888-888888888888"
 FIXED_ACTIVITY_ID = "99999999-9999-4999-8999-999999999999"
 SECOND_FACULTY_ID = "abababab-abab-4bab-8bab-abababababab"
+ASSISTANT_FACULTY_ID = "acacacac-acac-4cac-8cac-acacacacacac"
 ALT_ROOM_ID = "acacacac-acac-4cac-8cac-acacacacacac"
 ALT_SUBJECT_ID = "adadadad-adad-4dad-8dad-adadadadadad"
 
@@ -80,6 +81,8 @@ class _Client:
         self.tables.setdefault("timetable_runs", [])
         self.tables.setdefault("timetable_entries", [])
         self.tables.setdefault("timetable_generation_candidates", [])
+        self.tables.setdefault("laboratory_faculty_assignments", [])
+        self.tables.setdefault("laboratory_assistant_faculty", [])
 
     def table(self, name):
         if name == "time_slots":
@@ -160,10 +163,18 @@ def _fixture_client(section_name="DEMO-A"):
             {"id": THEORY_ID, "subject_code": "T101", "subject_name": "Theory", "branch_id": BRANCH_ID, "year_of_study": 3, "semester_number": 1, "subject_type": "theory", "periods_per_week": 1, "consecutive_periods": 1, "is_active": True, "classroom_id": None},
             {"id": LAB_ID, "subject_code": "L101", "subject_name": "Lab", "branch_id": BRANCH_ID, "year_of_study": 3, "semester_number": 1, "subject_type": "lab", "periods_per_week": 2, "consecutive_periods": 2, "is_active": True, "classroom_id": LAB_ROOM_ID},
         ],
-        "faculty": [{"id": FACULTY_ID, "full_name": "Demo Faculty", "max_weekly_periods": 3, "is_active": True}],
-        "faculty_branches": [{"faculty_id": FACULTY_ID, "branch_id": BRANCH_ID}],
+        "faculty": [
+            {"id": FACULTY_ID, "full_name": "Demo Faculty", "max_weekly_periods": 3, "is_active": True},
+            {"id": ASSISTANT_FACULTY_ID, "full_name": "Assistant Faculty", "max_weekly_periods": 20, "is_active": True},
+        ],
+        "faculty_branches": [{"faculty_id": FACULTY_ID, "branch_id": BRANCH_ID}, {"faculty_id": ASSISTANT_FACULTY_ID, "branch_id": BRANCH_ID}],
         "faculty_subjects": [{"faculty_id": FACULTY_ID, "subject_id": THEORY_ID}, {"faculty_id": FACULTY_ID, "subject_id": LAB_ID}],
-        "faculty_availability": [{"faculty_id": FACULTY_ID, "day_of_week": 1, "period_number": period, "is_available": True} for period in (1, 2, 3)],
+        "faculty_availability": [
+            *[{"faculty_id": FACULTY_ID, "day_of_week": 1, "period_number": period, "is_available": True} for period in range(1, 9)],
+            *[{"faculty_id": ASSISTANT_FACULTY_ID, "day_of_week": 1, "period_number": period, "is_available": True} for period in range(1, 9)],
+        ],
+        "laboratory_faculty_assignments": [{"id": "77777777-7777-4777-8777-777777777777", "section_id": SECTION_ID, "subject_id": LAB_ID, "primary_faculty_id": FACULTY_ID}],
+        "laboratory_assistant_faculty": [{"assignment_id": "77777777-7777-4777-8777-777777777777", "faculty_id": ASSISTANT_FACULTY_ID}],
         "section_activity_assignments": [],
         "classrooms": [
             {"id": CLASSROOM_ID, "room_code": "R1", "room_name": "Room", "room_type": "classroom", "capacity": 40, "is_active": True},
@@ -188,6 +199,9 @@ def _two_section_client():
     client.tables["faculty"].append({"id": second_faculty_id, "full_name": "Second Faculty", "max_weekly_periods": 3, "is_active": True})
     client.tables["faculty_branches"].append({"faculty_id": second_faculty_id, "branch_id": BRANCH_ID})
     client.tables["faculty_subjects"].extend([{"faculty_id": second_faculty_id, "subject_id": THEORY_ID}, {"faculty_id": second_faculty_id, "subject_id": LAB_ID}])
+    second_assignment_id = "99999999-9999-4999-8999-999999999999"
+    client.tables["laboratory_faculty_assignments"].append({"id": second_assignment_id, "section_id": second_section_id, "subject_id": LAB_ID, "primary_faculty_id": second_faculty_id})
+    client.tables["laboratory_assistant_faculty"].append({"assignment_id": second_assignment_id, "faculty_id": ASSISTANT_FACULTY_ID})
     client.tables["faculty_availability"].extend([{"faculty_id": second_faculty_id, "day_of_week": 1, "period_number": period, "is_available": True} for period in (1, 2, 3)])
     client.tables["time_slots"] = [
         {"day_of_week": 1, "period_number": period, "start_time": f"{8 + period:02d}:00", "end_time": f"{9 + period:02d}:00", "is_break": False, "is_demo": False}
@@ -243,6 +257,9 @@ class TimetableGenerationTests(unittest.TestCase):
             for row in list(client.tables["subjects"])
         ])
         client.tables["faculty_branches"].append({"faculty_id": FACULTY_ID, "branch_id": mechanical_branch_id})
+        client.tables["faculty_branches"].append({"faculty_id": ASSISTANT_FACULTY_ID, "branch_id": mechanical_branch_id})
+        client.tables["laboratory_faculty_assignments"].append({"id": "88888888-8888-4888-8888-888888888888", "section_id": mechanical_section_id, "subject_id": mechanical_subject_ids[LAB_ID], "primary_faculty_id": FACULTY_ID})
+        client.tables["laboratory_assistant_faculty"].append({"assignment_id": "88888888-8888-4888-8888-888888888888", "faculty_id": ASSISTANT_FACULTY_ID})
         client.tables["faculty_subjects"].extend([
             {"faculty_id": FACULTY_ID, "subject_id": mechanical_id}
             for mechanical_id in mechanical_subject_ids.values()
@@ -401,7 +418,7 @@ class TimetableGenerationTests(unittest.TestCase):
 
         self.assertEqual({section["id"] for section in options["sections"]}, {SECTION_ID})
         self.assertEqual({subject["id"] for subject in options["subjects"]}, {THEORY_ID, LAB_ID})
-        self.assertEqual({faculty["id"] for faculty in options["faculty"]}, {FACULTY_ID})
+        self.assertEqual({faculty["id"] for faculty in options["faculty"]}, {FACULTY_ID, ASSISTANT_FACULTY_ID})
         self.assertIn(CLASSROOM_ID, {room["id"] for room in options["classrooms"]})
         self.assertTrue(options["teaching_slots"])
 
@@ -725,6 +742,57 @@ class TimetableGenerationTests(unittest.TestCase):
             for entry in regenerated_preview.entries
         ))
 
+    def test_custom_section_activity_name_is_preserved_and_blocks_its_section_slot(self):
+        client = _fixture_client()
+        client.tables["class_sections"][0]["fixed_classroom_id"] = CLASSROOM_ID
+        activity_slot_id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+        client.tables["time_slots"].append({
+            "id": activity_slot_id, "day_of_week": 2, "period_number": 1,
+            "start_time": "09:00", "end_time": "10:00", "is_break": False, "is_demo": False,
+        })
+        client.tables["section_activity_assignments"] = [{
+            "id": FIXED_ACTIVITY_ID, "section_id": SECTION_ID, "time_slot_id": activity_slot_id,
+            "day_of_week": 2, "period_number": 1, "activity_type": "seminar",
+            "custom_activity_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+            "custom_activity_name": "Project Review",
+        }]
+
+        preview = generate_timetable_preview(client, UUID(YEAR_ID), [UUID(SECTION_ID)])
+
+        custom = next(entry for entry in preview.entries if entry.custom_activity_id)
+        self.assertEqual(custom.custom_activity_name, "Project Review")
+        self.assertEqual(custom.subject_name, "Project Review")
+        self.assertEqual((custom.day_of_week, custom.period_number), (2, 1))
+
+    def test_saved_timetable_edit_preserves_custom_activity_identity_and_name(self):
+        client = _fixture_client()
+        client.tables["class_sections"][0]["fixed_classroom_id"] = CLASSROOM_ID
+        activity_slot_id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+        custom_activity_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        client.tables["time_slots"].append({
+            "id": activity_slot_id, "day_of_week": 2, "period_number": 1,
+            "start_time": "09:00", "end_time": "10:00", "is_break": False, "is_demo": False,
+        })
+        client.tables["section_activity_assignments"] = [{
+            "id": FIXED_ACTIVITY_ID, "section_id": SECTION_ID, "time_slot_id": activity_slot_id,
+            "day_of_week": 2, "period_number": 1, "activity_type": "seminar",
+            "custom_activity_id": custom_activity_id, "custom_activity_name": "Workshop",
+        }]
+        preview = generate_timetable_preview(client, UUID(YEAR_ID), [UUID(SECTION_ID)])
+        saved = save_timetable_run(client, SaveTimetableRequest(
+            save_request_id=UUID("cccccccc-cccc-4ccc-8ccc-cccccccccccc"),
+            branch_id=UUID(BRANCH_ID), academic_year_id=UUID(YEAR_ID),
+            section_ids=[UUID(SECTION_ID)], input_fingerprint=preview.input_fingerprint,
+            entries=preview.entries,
+        ))
+
+        updated = update_saved_timetable_run(client, saved.id, self._edit_request(list(saved.entries)))
+
+        custom = next(entry for entry in updated.entries if entry.custom_activity_id)
+        self.assertEqual(str(custom.custom_activity_id), custom_activity_id)
+        self.assertEqual(custom.custom_activity_name, "Workshop")
+        self.assertEqual(custom.subject_name, "Workshop")
+
     def test_unassigned_friday_period_four_never_becomes_no_class(self):
         client = _fixture_client()
         client.tables["class_sections"][0]["fixed_classroom_id"] = CLASSROOM_ID
@@ -896,6 +964,9 @@ class TimetableGenerationTests(unittest.TestCase):
         client.tables["subjects"][1]["consecutive_periods"] = 2
         client.tables["faculty_availability"] = [
             {"faculty_id": FACULTY_ID, "day_of_week": 1, "period_number": period, "is_available": True}
+            for period in range(1, 8)
+        ] + [
+            {"faculty_id": ASSISTANT_FACULTY_ID, "day_of_week": 1, "period_number": period, "is_available": True}
             for period in range(1, 8)
         ]
         client.tables["time_slots"] = [
@@ -1112,6 +1183,48 @@ class TimetableGenerationTests(unittest.TestCase):
         self.assertEqual(lab_blocks[0].required_period_count, 3)
         self.assertEqual(lab_blocks[0].candidate_placement_count, 2)
 
+    def test_lab_assistant_availability_workload_and_schedule_conflicts_are_enforced(self):
+        from app.services.timetable_validation import validate_timetable_inputs
+
+        unavailable = _fixture_client()
+        unavailable.tables["faculty_availability"] = [
+            row for row in unavailable.tables["faculty_availability"]
+            if row["faculty_id"] != ASSISTANT_FACULTY_ID
+        ]
+        availability_result = validate_timetable_inputs(unavailable, [UUID(SECTION_ID)], UUID(BRANCH_ID))
+        assistant_availability_issues = [
+            issue for issue in availability_result.errors
+            if issue.code in {"laboratory_faculty_availability_insufficient", "faculty_weekly_availability_insufficient"}
+            and (issue.faculty_id == UUID(ASSISTANT_FACULTY_ID) or "Assistant Faculty" in issue.message)
+        ]
+        self.assertTrue(assistant_availability_issues)
+
+        over_limit = _fixture_client()
+        over_limit.tables["faculty"][1]["max_weekly_periods"] = 1
+        workload_result = validate_timetable_inputs(over_limit, [UUID(SECTION_ID)], UUID(BRANCH_ID))
+        self.assertTrue(any(
+            issue.code == "faculty_weekly_limit_exceeded" and issue.faculty_id == UUID(ASSISTANT_FACULTY_ID)
+            for issue in workload_result.errors
+        ))
+
+        conflict_case = _fixture_client()
+        conflict_case.tables["class_sections"][0]["fixed_classroom_id"] = CLASSROOM_ID
+        conflict_case.tables["faculty_subjects"] = [
+            {"faculty_id": ASSISTANT_FACULTY_ID, "subject_id": THEORY_ID},
+        ]
+        generated = generate_timetable_preview(conflict_case, UUID(YEAR_ID), [UUID(SECTION_ID)], UUID(BRANCH_ID))
+        self.assertIn(generated.status, {"OPTIMAL", "FEASIBLE"})
+        lab_entry = next(entry for entry in generated.entries if entry.subject_id == UUID(LAB_ID))
+        theory_entry = next(entry for entry in generated.entries if entry.subject_id == UUID(THEORY_ID))
+        self.assertEqual([item.faculty_id for item in lab_entry.assistant_faculty], [UUID(ASSISTANT_FACULTY_ID)])
+        self.assertEqual(theory_entry.faculty_id, UUID(ASSISTANT_FACULTY_ID))
+        lab_periods = set(range(lab_entry.period_number, lab_entry.period_number + lab_entry.period_count))
+        theory_periods = set(range(theory_entry.period_number, theory_entry.period_number + theory_entry.period_count))
+        self.assertTrue(
+            lab_entry.day_of_week != theory_entry.day_of_week or not (lab_periods & theory_periods),
+            "Assistant faculty cannot be assigned to overlapping lab and theory periods.",
+        )
+
     def test_break_independent_teaching_periods_keep_saturday_sequence_consecutive(self):
         client = _fixture_client()
         client.tables["class_sections"][0]["fixed_classroom_id"] = CLASSROOM_ID
@@ -1122,6 +1235,9 @@ class TimetableGenerationTests(unittest.TestCase):
         client.tables["faculty"][0]["max_weekly_periods"] = 4
         client.tables["faculty_availability"] = [
             {"faculty_id": FACULTY_ID, "day_of_week": 6, "period_number": period, "is_available": True}
+            for period in (1, 2, 3, 4)
+        ] + [
+            {"faculty_id": ASSISTANT_FACULTY_ID, "day_of_week": 6, "period_number": period, "is_available": True}
             for period in (1, 2, 3, 4)
         ]
         client.tables["time_slots"] = [
@@ -1177,7 +1293,11 @@ class TimetableGenerationTests(unittest.TestCase):
         client.tables["faculty_availability"] = [
             {"faculty_id": FACULTY_ID, "day_of_week": 1, "period_number": period, "is_available": True}
             for period in (2, 4)
+        ] + [
+            {"faculty_id": ASSISTANT_FACULTY_ID, "day_of_week": 1, "period_number": period, "is_available": True}
+            for period in (2, 4)
         ]
+        client.tables["laboratory_faculty_assignments"][0]["subject_id"] = subject_21
         client.tables["time_slots"] = [
             {"id": "d0000000-0000-4000-8000-000000000001", "day_of_week": 1, "slot_order": 1, "period_number": 1, "start_time": "09:00", "end_time": "10:00", "is_break": False, "is_enabled": True, "is_demo": False},
             {"id": "d0000000-0000-4000-8000-000000000002", "day_of_week": 1, "slot_order": 2, "period_number": 2, "start_time": "10:00", "end_time": "11:00", "is_break": False, "is_enabled": True, "is_demo": False},

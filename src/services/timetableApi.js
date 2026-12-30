@@ -142,9 +142,26 @@ export function getFacultyTimetableOptions(branchId) {
   return savedTimetableRequest(`/api/timetable/faculty?branch_id=${encodeURIComponent(branchId)}`)
 }
 
-export function getFacultyTimetable(branchId, academicYearId, facultyId) {
-  const params = new URLSearchParams({ branch_id: branchId, academic_year_id: academicYearId, faculty_id: facultyId })
+export function getFacultyTimetable(branchId, academicYearId, facultyId, yearOfStudy, semesterNumber) {
+  const params = new URLSearchParams({ branch_id: branchId, academic_year_id: academicYearId, faculty_id: facultyId, year_of_study: String(yearOfStudy), semester_number: String(semesterNumber) })
   return savedTimetableRequest(`/api/timetable/faculty?${params}`)
+}
+
+export function getFacultySelfTimetableOptions() {
+  return savedTimetableRequest('/api/timetable/faculty/me/options')
+}
+
+export function getFacultySelfTimetable(academicYearId, yearOfStudy, semesterNumber) {
+  const params = new URLSearchParams({ academic_year_id: academicYearId, year_of_study: String(yearOfStudy), semester_number: String(semesterNumber) })
+  return savedTimetableRequest(`/api/timetable/faculty/me?${params}`)
+}
+
+export function getLaboratoryFacultyOptions(branchId) {
+  return savedTimetableRequest(`/api/timetable/laboratory-faculty?branch_id=${encodeURIComponent(branchId)}`)
+}
+
+export function saveLaboratoryFacultyAssignment(payload) {
+  return savedTimetableRequest('/api/timetable/laboratory-faculty', { method: 'PUT', body: payload })
 }
 
 export function getSavedTimetable(runId, branchId) {

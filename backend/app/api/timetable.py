@@ -27,6 +27,7 @@ from app.services.timetable_persistence import (
     update_saved_timetable_run,
     delete_saved_timetable_run,
     get_faculty_timetable,
+    get_authenticated_faculty_timetable,
 )
 from app.services.timetable_validation import validate_timetable_inputs
 from app.services.timetable_feedback import (
@@ -126,12 +127,35 @@ def administrator_feedback_history(
 
 
 @router.get("/faculty")
-def faculty_timetable(client: AdminSupabase, branch_id: UUID = Query(...), academic_year_id: UUID | None = Query(default=None), faculty_id: UUID | None = Query(default=None)) -> dict:
+def faculty_timetable(client: AdminSupabase, branch_id: UUID = Query(...), academic_year_id: UUID | None = Query(default=None), faculty_id: UUID | None = Query(default=None), semester_number: int | None = Query(default=None, ge=1, le=2), year_of_study: int | None = Query(default=None, ge=1, le=4)) -> dict:
     """Read a faculty schedule from saved timetable snapshots only."""
-    if (academic_year_id is None) != (faculty_id is None):
-        from fastapi import HTTPException
-        raise HTTPException(status_code=422, detail="academic_year_id and faculty_id must be supplied together.")
-    return get_faculty_timetable(client, branch_id, academic_year_id, faculty_id)
+    has_data_filter = any(value is not None for value in (academic_year_id, faculty_id, semester_number, year_of_study))
+    if has_data_filter and any(value is None for value in (academic_year_id, faculty_id, year_of_study, semester_number)):
+        raise HTTPException(status_code=422, detail="academic_year_id, faculty_id, year_of_study, and semester_number must be supplied together.")
+    return get_faculty_timetable(client, branch_id, academic_year_id, faculty_id, semester_number, year_of_study)
+
+
+@router.get("/faculty/me/options")
+def faculty_timetable_self_options(identity: FacultySupabase) -> dict:
+    """Return academic periods for the authenticated faculty account."""
+    try:
+        result = identity.client.rpc("get_faculty_timetable_options").execute()
+        payload = result.data or {}
+        if isinstance(payload, list):
+            payload = payload[0] if payload else {}
+        if not isinstance(payload, dict):
+            raise ValueError("Faculty timetable options RPC returned an invalid payload.")
+    except Exception:
+        raise HTTPException(status_code=503, detail="Academic years could not be loaded.") from None
+    return {"academic_years": payload.get("academic_years", []), "years_of_study": payload.get("years_of_study", []), "semesters": payload.get("semesters", [1, 2]),
+            "default_academic_year_id": payload.get("default_academic_year_id"),
+            "default_year_of_study": payload.get("default_year_of_study"), "default_semester": payload.get("default_semester")}
+
+
+@router.get("/faculty/me")
+def faculty_timetable_self(identity: FacultySupabase, academic_year_id: UUID = Query(...), year_of_study: int = Query(..., ge=1, le=4), semester_number: int = Query(..., ge=1, le=2)) -> dict:
+    """Return saved timetable entries for the faculty identity mapped to this login."""
+    return get_authenticated_faculty_timetable(identity.client, identity.faculty_id, academic_year_id, year_of_study, semester_number)
 
 
 @router.post("/validate", response_model=TimetableValidationResponse)

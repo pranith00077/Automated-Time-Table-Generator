@@ -6,12 +6,14 @@ import { useBranch } from '../../context/BranchContext.jsx'
 import { createRequestGate, resetBranchDraft } from '../../services/branchScopedData.js'
 import { useScrollToForm } from '../../hooks/useScrollToForm.js'
 import { ActionIconButton } from '../../components/ActionIconButton.jsx'
+import { generateSubjectAbbreviation } from '../../utils/subjectAbbreviation.js'
 import '../../styles/academic.css'
 import '../../styles/subjects.css'
 
 const EMPTY_FORM = {
   subject_code: '',
   subject_name: '',
+  abbreviation: '',
   branch_id: '',
   year_of_study: '1',
   semester_number: '1',
@@ -145,6 +147,7 @@ function SubjectsPage() {
     setForm({
       subject_code: subject.subject_code,
       subject_name: subject.subject_name,
+      abbreviation: subject.abbreviation || generateSubjectAbbreviation(subject.subject_name, subject.subject_type),
       branch_id: subject.branch_id,
       year_of_study: String(subject.year_of_study),
       semester_number: String(subject.semester_number),
@@ -158,6 +161,7 @@ function SubjectsPage() {
     setEditingId(subject.id)
     setFormOpen(true)
     setMessage(null)
+    requestSubjectFormFocus()
   }
 
   async function submitForm(event) {
@@ -180,6 +184,7 @@ function SubjectsPage() {
     const values = {
       subject_code: form.subject_code.trim().toUpperCase(),
       subject_name: form.subject_name.trim(),
+      abbreviation: form.abbreviation.trim().toUpperCase(),
       branch_id: form.branch_id,
       year_of_study: Number(form.year_of_study),
       semester_number: Number(form.semester_number),
@@ -273,7 +278,8 @@ function SubjectsPage() {
         <div className="section-heading"><div><h2 id="subject-form-title">{editingId ? 'Edit subject' : 'Add subject'}</h2><p>Enter the subject details for its branch and semester.</p></div></div>
         <form ref={subjectFormRef} className="setup-form subject-form" onSubmit={submitForm}>
           <label>Subject code<input value={form.subject_code} onChange={(event) => setForm({ ...form, subject_code: event.target.value })} required /></label>
-          <label>Subject name<input value={form.subject_name} onChange={(event) => setForm({ ...form, subject_name: event.target.value })} required /></label>
+          <label>Subject name<input value={form.subject_name} onChange={(event) => setForm({ ...form, subject_name: event.target.value, abbreviation: generateSubjectAbbreviation(event.target.value, form.subject_type) })} required /></label>
+          <label>ABBR<input value={form.abbreviation} onChange={(event) => setForm({ ...form, abbreviation: event.target.value.toUpperCase() })} maxLength={24} /><small>Generated from the subject name. You can correct it manually.</small></label>
           <label>Branch<select value={selectedBranchId ?? ''} disabled required>
             <option value="">Select branch</option>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.code} — {branch.name}</option>)}
           </select></label>
@@ -290,7 +296,7 @@ function SubjectsPage() {
             const subjectType = event.target.value
             const currentRoom = classrooms.find((room) => room.id === form.classroom_id)
             const requiredRoomType = subjectType === 'lab' ? 'lab' : 'classroom'
-            setForm({ ...form, subject_type: subjectType, classroom_id: currentRoom?.is_active && String(currentRoom.room_type).toLowerCase() === requiredRoomType ? form.classroom_id : '' })
+            setForm({ ...form, subject_type: subjectType, abbreviation: generateSubjectAbbreviation(form.subject_name, subjectType), classroom_id: currentRoom?.is_active && String(currentRoom.room_type).toLowerCase() === requiredRoomType ? form.classroom_id : '' })
           }} required>
             <option value="theory">Theory</option><option value="lab">Lab</option>
           </select></label>}
@@ -315,9 +321,9 @@ function SubjectsPage() {
           <label>Semester<select value={semesterFilter} onChange={(event) => setSemesterFilter(event.target.value)}><option value="all">All semesters</option><option value="1">Semester 1</option><option value="2">Semester 2</option></select></label>
           <label>Activity type<select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}><option value="all">All activities</option><option value="normal">Normal subjects</option><option value="library">Library</option><option value="no_class">No Class</option></select></label>
         </div>
-        <div className="table-wrap"><table className="subject-table"><thead><tr><th>Code</th><th>Subject name</th><th>Branch</th><th>Year / semester</th><th>Activity type</th><th>Classroom override</th><th>Classes / week</th><th>Consecutive</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+        <div className="table-wrap"><table className="subject-table"><thead><tr><th>Code</th><th>Subject name</th><th>ABBR</th><th>Branch</th><th>Year / semester</th><th>Activity type</th><th>Classroom override</th><th>Classes / week</th><th>Consecutive</th><th>Status</th><th>Actions</th></tr></thead><tbody>
           {visibleSubjects.map((subject) => <tr key={subject.id}>
-            <td><strong>{subject.subject_code}</strong></td><td>{subject.subject_name}</td>
+            <td><strong>{subject.subject_code}</strong></td><td>{subject.subject_name}</td><td>{subject.abbreviation || generateSubjectAbbreviation(subject.subject_name, subject.subject_type)}</td>
             <td>{branchById.get(subject.branch_id)?.code ?? 'Unavailable'}</td>
             <td>{subject.year_of_study} / {subject.semester_number}</td><td><span className={(subject.activity_type ?? 'normal') === 'normal' ? 'activity-type-label' : `activity-type-label special-${subject.activity_type}`}>{activityTypeLabel(subject.activity_type ?? 'normal')}{(subject.activity_type ?? 'normal') === 'normal' ? ` · ${subjectTypeLabel(String(subject.subject_type ?? '').toLowerCase())}` : ''}</span></td>
             <td>{subject.classroom_id ? classroomById.get(subject.classroom_id)?.room_code ?? 'Room unavailable' : 'Use section default'}</td>
@@ -329,7 +335,7 @@ function SubjectsPage() {
               <ActionIconButton action="delete" label={`Delete ${subject.subject_code}`} disabled={isSaving} onClick={() => confirmDelete(subject)} />
             </div></td>
           </tr>)}
-          {visibleSubjects.length === 0 && <tr><td colSpan="10" className="empty-cell">{subjects.length ? 'No subjects match these filters.' : 'No subjects found.'}</td></tr>}
+          {visibleSubjects.length === 0 && <tr><td colSpan="11" className="empty-cell">{subjects.length ? 'No subjects match these filters.' : 'No subjects found.'}</td></tr>}
         </tbody></table></div>
       </section>
     </main>

@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from supabase import Client
 
 from app.schemas.timetable import (
+    AssignedFaculty,
     GeneratedTeachingSlot,
     GeneratedTimetableEntry,
     SaveTimetableRequest,
@@ -93,6 +94,10 @@ def _assert_no_saved_cross_branch_conflicts(client: Client, year_id: UUID, branc
         "start_time": entry.start_time,
         "end_time": entry.end_time,
         "faculty_id": str(entry.faculty_id) if entry.faculty_id else None,
+        "faculty_ids": sorted({
+            *([str(entry.faculty_id)] if entry.faculty_id else []),
+            *(str(item.faculty_id) for item in entry.assistant_faculty),
+        }),
         "classroom_id": str(entry.classroom_id) if entry.classroom_id else None,
     } for entry in entries]
     conflicts = cross_branch_resource_conflicts(candidates, occupied)
@@ -355,6 +360,7 @@ def get_saved_timetable_edit_options(client: Client, run_id: UUID, branch_id: UU
             "id": str(subject["id"]),
             "subject_code": str(subject.get("subject_code") or ""),
             "subject_name": str(subject.get("subject_name") or ""),
+            "abbreviation": str(subject.get("abbreviation") or ""),
             "subject_type": str(subject.get("subject_type") or "").lower(),
             "periods_per_week": _as_int(subject.get("periods_per_week")),
             "consecutive_periods": _as_int(subject.get("consecutive_periods"), 1),
@@ -373,6 +379,14 @@ def get_saved_timetable_edit_options(client: Client, run_id: UUID, branch_id: UU
         for item in data["assignments"]
         if str(item.get("faculty_id")) in active_faculty_ids and str(item.get("subject_id")) in subject_ids
     ]
+    faculty_names = {str(row["id"]): str(row.get("full_name") or "") for row in data["faculty"]}
+    lab_faculty_assignments = [{
+        "section_id": row["section_id"],
+        "subject_id": row["subject_id"],
+        "primary_faculty_id": row["primary_faculty_id"],
+        "primary_faculty_name": faculty_names.get(row["primary_faculty_id"], ""),
+        "assistant_faculty": [{"faculty_id": faculty_id, "faculty_name": faculty_names.get(faculty_id, "")} for faculty_id in row["assistant_faculty_ids"]],
+    } for row in data.get("lab_assignments", []) if row["section_id"] in sections and row["subject_id"] in subject_ids]
     return {
         "entries": editable_entries,
         "sections": [{
@@ -388,6 +402,7 @@ def get_saved_timetable_edit_options(client: Client, run_id: UUID, branch_id: UU
             "max_weekly_periods": row.get("max_weekly_periods"),
         } for row in data["faculty"] if row.get("is_active") is True],
         "faculty_subjects": faculty_subjects,
+        "lab_faculty_assignments": lab_faculty_assignments,
         "classrooms": [{
             "id": str(row["id"]),
             "room_code": str(row.get("room_code") or ""),
@@ -414,6 +429,10 @@ def _canonicalize_edit_entries(
         for subject in rows
     }
     faculty_by_id = {str(row["id"]): row for row in data["faculty"] if row.get("is_active") is True}
+    lab_assignments_by_offering = {
+        (str(row.get("section_id")), str(row.get("subject_id"))): row
+        for row in data.get("lab_assignments", [])
+    }
     rooms_by_id = {str(row["id"]): row for row in data["classrooms"] if row.get("is_active") is True}
     slots = {
         (_as_int(slot.get("day_of_week")), _as_int(slot.get("period_number"))): slot
@@ -421,7 +440,7 @@ def _canonicalize_edit_entries(
         if slot.get("is_demo") is False and slot.get("is_break") is False
     }
     slots_by_id = {str(slot.get("id")): slot for slot in data["slots"] if slot.get("id") is not None}
-    current_fixed: dict[str, tuple[str, int, int, str]] = {}
+    current_fixed: dict[str, tuple[str, int, int, str, str | None, str | None]] = {}
     for assignment in data["section_activities"]:
         slot = slots_by_id.get(str(assignment.get("time_slot_id")))
         section_id = str(assignment.get("section_id"))
@@ -431,6 +450,8 @@ def _canonicalize_edit_entries(
                 _as_int(slot.get("day_of_week")),
                 _as_int(slot.get("period_number")),
                 str(assignment.get("activity_type") or "").lower(),
+                str(assignment.get("custom_activity_id")) if assignment.get("custom_activity_id") else None,
+                str(assignment.get("custom_activity_name")) if assignment.get("custom_activity_name") is not None else None,
             )
 
     saved_entries = [_saved_entry(row) for row in existing_entries]
@@ -440,6 +461,11 @@ def _canonicalize_edit_entries(
     saved_fixed_ids = [str(entry.section_activity_assignment_id) for entry in saved_fixed_entries]
     if len(saved_fixed_ids) != len(set(saved_fixed_ids)) or set(saved_fixed_ids) != set(current_fixed):
         raise HTTPException(status_code=409, detail="Fixed section activities changed since this timetable was saved. Refresh or regenerate before editing.")
+    for saved_entry in saved_fixed_entries:
+        expected = current_fixed[str(saved_entry.section_activity_assignment_id)]
+        expected_custom_id = UUID(expected[4]) if expected[4] else None
+        if saved_entry.custom_activity_id != expected_custom_id or saved_entry.custom_activity_name != expected[5]:
+            raise HTTPException(status_code=409, detail="A custom section activity changed since this timetable was saved. Refresh or regenerate before editing.")
 
     submitted_fixed_ids = [str(entry.section_activity_assignment_id) for entry in request_entries if entry.section_activity_assignment_id]
     if len(submitted_fixed_ids) != len(set(submitted_fixed_ids)) or set(submitted_fixed_ids) != set(saved_fixed_ids):
@@ -458,14 +484,16 @@ def _canonicalize_edit_entries(
             expected = current_fixed.get(assignment_id)
             if expected is None:
                 raise HTTPException(status_code=422, detail="A fixed activity assignment is no longer current.")
-            expected_section, expected_day, expected_period, activity_type = expected
+            expected_section, expected_day, expected_period, activity_type, custom_activity_id, custom_activity_name = expected
             if (section_id, entry.day_of_week, entry.period_number, entry.period_count) != (expected_section, expected_day, expected_period, 1):
                 raise HTTPException(status_code=422, detail="Library, No Class, and Seminar assignments cannot be moved or resized in the saved timetable editor.")
             generated.append(GeneratedTimetableEntry(
                 section_id=entry.section_id,
                 section_name=str(section.get("section_name") or ""),
                 section_activity_assignment_id=entry.section_activity_assignment_id,
-                subject_name={"library": "Library", "no_class": "No Class", "seminar": "Seminar"}.get(activity_type, "Section activity"),
+                custom_activity_id=UUID(custom_activity_id) if custom_activity_id else None,
+                custom_activity_name=custom_activity_name,
+                subject_name=custom_activity_name or {"library": "Library", "no_class": "No Class", "seminar": "Seminar"}.get(activity_type, "Section activity"),
                 activity_type=activity_type,
                 day_of_week=expected_day,
                 period_number=expected_period,
@@ -480,6 +508,19 @@ def _canonicalize_edit_entries(
         if entry.subject_id is None:
             raise HTTPException(status_code=422, detail="Every normal timetable entry must have a subject.")
         subject = by_subject.get((section_id, str(entry.subject_id)))
+        if subject is None:
+            raise HTTPException(status_code=422, detail="An edited entry references a subject outside this section's current offering.")
+        is_lab = str(subject.get("subject_type") or "").lower() == "lab"
+        lab_assignment = lab_assignments_by_offering.get((section_id, str(entry.subject_id))) if is_lab else None
+        if is_lab and not lab_assignment:
+            raise HTTPException(status_code=409, detail="A laboratory subject is missing its current primary and assistant faculty assignment.")
+        assigned_primary_id = str(lab_assignment.get("primary_faculty_id")) if lab_assignment else None
+        primary_faculty = faculty_by_id.get(assigned_primary_id) if assigned_primary_id else faculty_by_id.get(str(entry.faculty_id)) if entry.faculty_id else None
+        assistant_faculty = [
+            AssignedFaculty(faculty_id=UUID(faculty_id), faculty_name=str(faculty_by_id[faculty_id].get("full_name") or ""))
+            for faculty_id in (lab_assignment or {}).get("assistant_faculty_ids", [])
+            if faculty_id in faculty_by_id
+        ]
         faculty = faculty_by_id.get(str(entry.faculty_id)) if entry.faculty_id else None
         room = rooms_by_id.get(str(entry.classroom_id)) if entry.classroom_id else None
         first_slot = slots.get((entry.day_of_week, entry.period_number))
@@ -492,8 +533,9 @@ def _canonicalize_edit_entries(
             subject_name=str((subject or {}).get("subject_name") or "Unknown subject"),
             subject_type=str((subject or {}).get("subject_type") or "theory").lower(),
             activity_type="normal",
-            faculty_id=entry.faculty_id,
-            faculty_name=str(faculty.get("full_name") or "") if faculty else None,
+            faculty_id=UUID(assigned_primary_id) if assigned_primary_id else entry.faculty_id,
+            faculty_name=str(primary_faculty.get("full_name") or "") if primary_faculty else (str(faculty.get("full_name") or "") if faculty else None),
+            assistant_faculty=assistant_faculty,
             classroom_id=entry.classroom_id,
             room_code=str(room.get("room_code") or "") if room else None,
             room_name=str(room.get("room_name") or "") if room else None,
@@ -612,6 +654,8 @@ def _saved_entry(row: dict[str, Any]) -> GeneratedTimetableEntry:
         section_id=UUID(str(snapshot("section_id"))),
         section_name=str(snapshot("section_name") or ""),
         section_activity_assignment_id=UUID(str(snapshot("section_activity_assignment_id"))) if snapshot("section_activity_assignment_id") else None,
+        custom_activity_id=UUID(str(snapshot("custom_activity_id"))) if snapshot("custom_activity_id") else None,
+        custom_activity_name=snapshot("custom_activity_name"),
         subject_id=UUID(str(snapshot("subject_id"))) if snapshot("subject_id") else None,
         subject_code=str(snapshot("subject_code") or ""),
         subject_name=str(snapshot("subject_name") or ""),
@@ -619,6 +663,11 @@ def _saved_entry(row: dict[str, Any]) -> GeneratedTimetableEntry:
         activity_type=str(snapshot("activity_type") or "normal"),
         faculty_id=UUID(str(snapshot("faculty_id"))) if snapshot("faculty_id") else None,
         faculty_name=snapshot("faculty_name"),
+        assistant_faculty=[
+            AssignedFaculty(faculty_id=UUID(str(item["faculty_id"])), faculty_name=str(item.get("faculty_name") or ""))
+            for item in (snapshot_data.get("assistant_faculty") or [])
+            if isinstance(item, dict) and item.get("faculty_id")
+        ],
         classroom_id=UUID(str(snapshot("classroom_id"))) if snapshot("classroom_id") else None,
         room_code=snapshot("room_code"),
         room_name=snapshot("room_name"),
@@ -737,7 +786,7 @@ def get_saved_timetable(client: Client, run_id: UUID, branch_id: UUID) -> SavedT
         raise HTTPException(status_code=500, detail="Saved timetable contains incomplete or invalid snapshot data.") from None
 
 
-def build_faculty_timetable(year_id: str, faculty_id: str, runs: list[dict[str, Any]], entries: list[dict[str, Any]], faculty: list[dict[str, Any]], academic_years: list[dict[str, Any]], branch_id: str | None = None) -> dict[str, Any]:
+def build_faculty_timetable(year_id: str, faculty_id: str, runs: list[dict[str, Any]], entries: list[dict[str, Any]], faculty: list[dict[str, Any]], academic_years: list[dict[str, Any]], branch_id: str | None = None, semester_number: int | None = None, year_of_study: int | None = None) -> dict[str, Any]:
     """Build a faculty view from saved snapshots, taking the newest saved version per section."""
     years = [{"id": str(row["id"]), "name": str(row.get("name") or ""), "is_active": row.get("is_active") is True} for row in academic_years]
     members = [{"id": str(row["id"]), "full_name": str(row.get("full_name") or ""), "is_active": row.get("is_active") is True} for row in faculty if row.get("is_active") is True]
@@ -754,6 +803,8 @@ def build_faculty_timetable(year_id: str, faculty_id: str, runs: list[dict[str, 
     # A saved run may cover several sections, and later runs may replace only some.
     selected_run_for_section: dict[str, dict[str, Any]] = {}
     branch_by_section: dict[str, str] = {}
+    semester_by_run_section: dict[tuple[str, str], int] = {}
+    year_of_study_by_run_section: dict[tuple[str, str], int] = {}
     for run in saved_runs:
         stored = run.get("section_ids_snapshot") or [s.get("section_id") for s in (run.get("section_snapshots") or [])]
         if not stored and run.get("section_id"):
@@ -761,6 +812,10 @@ def build_faculty_timetable(year_id: str, faculty_id: str, runs: list[dict[str, 
         for snapshot in run.get("section_snapshots") or []:
             if snapshot.get("section_id") and snapshot.get("branch_id"):
                 branch_by_section[str(snapshot["section_id"])] = str(snapshot["branch_id"])
+            if snapshot.get("section_id") and snapshot.get("semester_number") in (1, 2):
+                semester_by_run_section[(str(run.get("id")), str(snapshot["section_id"]))] = int(snapshot["semester_number"])
+            if snapshot.get("section_id") and snapshot.get("year_of_study") in (1, 2, 3, 4):
+                year_of_study_by_run_section[(str(run.get("id")), str(snapshot["section_id"]))] = int(snapshot["year_of_study"])
         for row in entries:
             if str(row.get("timetable_run_id")) == str(run.get("id")):
                 snapshot = row.get("entry_snapshot") if isinstance(row.get("entry_snapshot"), dict) else {}
@@ -768,8 +823,18 @@ def build_faculty_timetable(year_id: str, faculty_id: str, runs: list[dict[str, 
                 branch_value = snapshot.get("branch_id") or row.get("branch_id_snapshot") or row.get("branch_id")
                 if section_value and branch_value:
                     branch_by_section[str(section_value)] = str(branch_value)
+                entry_semester = snapshot.get("semester_number")
+                if entry_semester in (1, 2) and section_value:
+                    semester_by_run_section.setdefault((str(run.get("id")), str(section_value)), int(entry_semester))
+                entry_year = snapshot.get("year_of_study")
+                if entry_year in (1, 2, 3, 4) and section_value:
+                    year_of_study_by_run_section.setdefault((str(run.get("id")), str(section_value)), int(entry_year))
         for section_id in stored:
             if branch_id is not None and branch_by_section.get(str(section_id)) != str(branch_id):
+                continue
+            if semester_number is not None and semester_by_run_section.get((str(run.get("id")), str(section_id))) != semester_number:
+                continue
+            if year_of_study is not None and year_of_study_by_run_section.get((str(run.get("id")), str(section_id))) != year_of_study:
                 continue
             selected_run_for_section.setdefault(str(section_id), run)
 
@@ -783,7 +848,9 @@ def build_faculty_timetable(year_id: str, faculty_id: str, runs: list[dict[str, 
         run = by_id.get(run_id)
         entry = _saved_entry(row)
         section_id = str(entry.section_id)
-        if selected_run_for_section.get(section_id, {}).get("id") != run_id or str(entry.faculty_id or "") != str(faculty_id):
+        is_primary = str(entry.faculty_id or "") == str(faculty_id)
+        matching_assistant = next((assistant for assistant in entry.assistant_faculty if str(assistant.faculty_id) == str(faculty_id)), None)
+        if selected_run_for_section.get(section_id, {}).get("id") != run_id or (not is_primary and matching_assistant is None):
             continue
         identity = (run_id, section_id, entry.day_of_week, entry.period_number, str(entry.subject_id or entry.section_activity_assignment_id or entry.subject_name))
         if identity in seen:
@@ -802,8 +869,15 @@ def build_faculty_timetable(year_id: str, faculty_id: str, runs: list[dict[str, 
         filtered.append({
             "id": str(row.get("id") or ""), "run_id": run_id, "section_id": section_id,
             "section_name": entry.section_name, "branch_name": str(snapshot.get("branch_name") or row.get("branch_name_snapshot") or row.get("branch_name") or ""),
-            "subject_name": entry.subject_name or entry.subject_code, "faculty_id": str(entry.faculty_id),
-            "faculty_name": entry.faculty_name or member["full_name"], "classroom": " ".join(filter(None, [entry.room_code, entry.room_name])).strip(),
+            "subject_id": str(entry.subject_id) if entry.subject_id else None,
+            "subject_name": entry.subject_name or entry.subject_code,
+            "subject_type": entry.subject_type,
+            "faculty_id": str(entry.faculty_id) if entry.faculty_id else None,
+            "faculty_name": member["full_name"],
+            "faculty_role": "Primary Faculty" if is_primary else "Assistant Faculty",
+            "primary_faculty_name": entry.faculty_name or "",
+            "assistant_faculty": [item.model_dump(mode="json") for item in entry.assistant_faculty],
+            "classroom": " ".join(filter(None, [entry.room_code, entry.room_name])).strip(),
             "day_of_week": entry.day_of_week, "period_number": entry.period_number, "period_count": entry.period_count,
             "slot_orders": slot_orders,
             "start_time": entry.start_time, "end_time": entry.end_time,
@@ -827,12 +901,17 @@ def build_faculty_timetable(year_id: str, faculty_id: str, runs: list[dict[str, 
             order = _as_int(slot.get("slot_order"), _as_int(slot.get("period_number")))
             slots.setdefault((slot.get("day_of_week"), order), {**slot, "slot_order": order, "is_break": True})
     mixed_run_ids = sorted(str(run["id"]) for run in saved_runs if len(_snapshot_branch_ids(run, [row for row in entries if str(row.get("timetable_run_id")) == str(run.get("id"))])) > 1)
-    return {"academic_year": year, "faculty": member, "entries": filtered, "conflicts": conflicts,
+    result = {"academic_year": year, "faculty": member, "entries": filtered, "conflicts": conflicts,
             "periods": sorted(slots.values(), key=lambda slot: (slot.get("day_of_week") or 0, slot.get("slot_order") or 0)),
             "selected_run_ids": sorted(chosen_ids), "mixed_branch_run_ids": mixed_run_ids}
+    if semester_number is not None:
+        result["semester_number"] = semester_number
+    if year_of_study is not None:
+        result["year_of_study"] = year_of_study
+    return result
 
 
-def get_faculty_timetable(client: Client, branch_id: UUID, year_id: UUID | None = None, faculty_id: UUID | None = None) -> dict[str, Any]:
+def get_faculty_timetable(client: Client, branch_id: UUID | None, year_id: UUID | None = None, faculty_id: UUID | None = None, semester_number: int | None = None, year_of_study: int | None = None) -> dict[str, Any]:
     try:
         run_query = client.table("timetable_runs").select("*")
         if year_id:
@@ -851,12 +930,41 @@ def get_faculty_timetable(client: Client, branch_id: UUID, year_id: UUID | None 
                     if not run.get("section_snapshots"):
                         stored_ids = run.get("section_ids_snapshot") or ([run["section_id"]] if run.get("section_id") else [])
                         run["section_snapshots"] = [{"section_id": sid, "branch_id": current_branch_by_section.get(str(sid))} for sid in stored_ids]
-        faculty = client.table("faculty").select("id, full_name, is_active").order("full_name").execute().data or []
-        eligibility = client.table("faculty_branches").select("faculty_id, branch_id").eq("branch_id", str(branch_id)).execute().data or []
+        faculty_query = client.table("faculty").select("id, full_name, is_active")
+        if branch_id is None and faculty_id:
+            faculty_query = faculty_query.eq("id", str(faculty_id))
+        else:
+            faculty_query = faculty_query.order("full_name")
+        faculty = faculty_query.execute().data or []
+        eligibility = client.table("faculty_branches").select("faculty_id, branch_id").eq("branch_id", str(branch_id)).execute().data or [] if branch_id else []
         years = client.table("academic_years").select("id, name, is_active").order("start_date", desc=True).execute().data or []
     except Exception:
         raise HTTPException(status_code=503, detail="Faculty timetable data could not be loaded. Check administrator RLS access.") from None
     if not year_id or not faculty_id:
         eligible_ids = {str(row.get("faculty_id")) for row in eligibility}
         return {"academic_years": years, "faculty": [row for row in faculty if row.get("is_active") is True and str(row.get("id")) in eligible_ids]}
-    return build_faculty_timetable(str(year_id), str(faculty_id), runs, entries, faculty, years, str(branch_id))
+    return build_faculty_timetable(str(year_id), str(faculty_id), runs, entries, faculty, years, str(branch_id) if branch_id else None, semester_number, year_of_study)
+
+
+def get_authenticated_faculty_timetable(client: Client, faculty_id: UUID, year_id: UUID, year_of_study: int, semester_number: int) -> dict[str, Any]:
+    """Load only the mapped faculty's saved timetable through a scope-checked RPC."""
+    try:
+        result = client.rpc("get_faculty_saved_timetable", {
+            "p_academic_year_id": str(year_id),
+            "p_year_of_study": year_of_study,
+            "p_semester_number": semester_number,
+        }).execute()
+        payload = result.data
+        if isinstance(payload, list):
+            payload = payload[0] if payload else None
+        if not isinstance(payload, dict):
+            raise ValueError("Faculty timetable RPC returned an invalid payload.")
+    except Exception:
+        raise HTTPException(status_code=503, detail="Your saved timetable could not be loaded. The faculty timetable access migration may be required.") from None
+    member = payload.get("faculty") or {}
+    if str(member.get("id")) != str(faculty_id) or member.get("is_active") is not True:
+        raise HTTPException(status_code=404, detail="Active faculty member was not found.")
+    return build_faculty_timetable(
+        str(year_id), str(faculty_id), payload.get("runs") or [], payload.get("entries") or [],
+        [member], [payload.get("academic_year") or {}], None, semester_number, year_of_study,
+    )

@@ -2,12 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { deleteSavedTimetable, getSavedTimetable, getSavedTimetableEditOptions, getSavedTimetables, updateSavedTimetable } from '../../services/timetableApi.js'
 import { buildTimetableColumns } from '../../utils/timetableColumns.js'
 import { TimetableDayRow } from '../../components/TimetableDayRow.js'
+import { OfficialTimetable } from '../../components/OfficialTimetable.jsx'
+import { downloadOfficialTimetablePdf } from '../../utils/officialTimetablePdf.js'
+import { getTimetableDisplayDetails } from '../../services/timetableDisplayDetails.js'
+import { crcScopeKey, getCrcNamesForScopes } from '../../services/crcAssignments.js'
 import { TimetableEntryEditor } from '../../components/TimetableEntryEditor.jsx'
 import { createSavedTimetableEditDraft, discardSavedTimetableEditDraft, savedTimetableEditPayload, updateSavedTimetableEditDraft } from '../../utils/savedTimetableEditing.js'
-import { configuredBlocksPerDay, downloadSavedTimetablePdf, savedRunPdfScheduleContext } from '../../utils/savedTimetablePdf.js'
+import { formatTimetableSlotTiming, withSequentialClassLabels } from '../../utils/timetableDisplayFormatting.js'
 import '../../styles/timetable.css'
 import { useBranch } from '../../context/BranchContext.jsx'
 import { ActionIconButton } from '../../components/ActionIconButton.jsx'
+import { useScrollToForm } from '../../hooks/useScrollToForm.js'
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -30,9 +35,12 @@ function SavedTimetablesPage() {
   const [isSavingChanges, setIsSavingChanges] = useState(false)
   const [editMessage, setEditMessage] = useState(null)
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false)
-  const [pdfDiagnostics, setPdfDiagnostics] = useState(null)
+  const [displayDetails, setDisplayDetails] = useState({ subjects: new Map(), faculty: new Map() })
+  const [crcNames, setCrcNames] = useState({})
   const requestVersionRef = useRef(0)
   const listRequestVersionRef = useRef(0)
+  const editGridRef = useRef(null)
+  const requestEditGridFocus = useScrollToForm(editGridRef)
   const activeBranchIdRef = useRef(selectedBranchId)
   const selectedRunBranchIdRef = useRef(null)
   activeBranchIdRef.current = selectedBranchId
@@ -58,8 +66,9 @@ function SavedTimetablesPage() {
     listRequestVersionRef.current += 1
     setSavedRuns([]); setSelectedRun(null); setSelectedRunBranchId(null); selectedRunBranchIdRef.current = null; setDetailsRunId(null); setViewingRunId(null)
     setIsEditing(false); setDraftEntries([]); setEditOptions(null); setError(''); setEditMessage(null)
+    setDisplayDetails({ subjects: new Map(), faculty: new Map() })
+    setCrcNames({})
     setListMessage(null); setRunPendingDelete(null); setDeletingRunId(null)
-    setPdfDiagnostics(null)
     setIsLoadingEditOptions(false); setIsSavingChanges(false); setIsDownloadingPdf(false)
     refreshSavedRuns()
   }, [selectedBranchId])
@@ -67,6 +76,7 @@ function SavedTimetablesPage() {
   const periods = useMemo(() => selectedRun
     ? buildTimetableColumns(isEditing && editOptions ? editOptions.teaching_slots : selectedRun.teaching_slots, isEditing && editOptions ? editOptions.break_slots : selectedRun.break_slots)
     : [], [selectedRun, isEditing, editOptions])
+  const periodHeaders = useMemo(() => withSequentialClassLabels(periods), [periods])
 
   async function openSavedTimetable(runId) {
     if (deletingRunId) return
@@ -76,8 +86,34 @@ function SavedTimetablesPage() {
     setError('')
     try {
       const run = await getSavedTimetable(runId, branchId)
+      let nextDisplayDetails = { subjects: new Map(), faculty: new Map() }
+      let nextCrcNames = {}
+      try {
+        nextDisplayDetails = await getTimetableDisplayDetails(run.entries, branchId)
+      } catch (detailsError) {
+        if (requestId === requestVersionRef.current && String(branchId) === String(selectedBranchId)) {
+          setEditMessage({ type: 'error', text: detailsError.message || 'Subject and faculty contact details could not be loaded.' })
+        }
+      }
+      try {
+        const scopedNames = await getCrcNamesForScopes((run.sections ?? []).map((section) => ({
+          branch_id: section.branch_id,
+          academic_year_id: run.academic_year_id,
+          semester_number: section.semester_number,
+        })))
+        nextCrcNames = Object.fromEntries((run.sections ?? []).map((section) => [
+          section.section_id,
+          scopedNames[crcScopeKey({ branch_id: section.branch_id, academic_year_id: run.academic_year_id, semester_number: section.semester_number })] || '',
+        ]))
+      } catch (crcError) {
+        if (requestId === requestVersionRef.current && String(branchId) === String(selectedBranchId)) {
+          setEditMessage({ type: 'error', text: crcError.message || 'CRC information could not be loaded.' })
+        }
+      }
       if (requestId === requestVersionRef.current && String(branchId) === String(selectedBranchId)) {
         setSelectedRun(run)
+        setDisplayDetails(nextDisplayDetails)
+        setCrcNames(nextCrcNames)
         setSelectedRunBranchId(branchId)
         selectedRunBranchIdRef.current = branchId
       }
@@ -131,6 +167,7 @@ function SavedTimetablesPage() {
       setEditOptions(options)
       setDraftEntries(createSavedTimetableEditDraft(options.entries ?? selectedRun.entries))
       setIsEditing(true)
+      requestEditGridFocus()
     } catch (editError) {
       if (requestId === requestVersionRef.current && String(branchId) === String(selectedBranchId)) setEditMessage({ type: 'error', text: editError.message || 'Editing options could not be loaded.' })
     } finally {
@@ -157,15 +194,18 @@ function SavedTimetablesPage() {
   }
 
   function changeSubject(entry, subject) {
+    const labAssignment = subject?.subject_type === 'lab'
+      ? editOptions.lab_faculty_assignments?.find((item) => item.section_id === entry.section_id && item.subject_id === subject.id)
+      : null
     const mappings = editOptions.faculty_subjects.filter((item) => item.subject_id === subject?.id)
     const facultyIds = new Set(mappings.map((item) => item.faculty_id))
-    const facultyId = facultyIds.has(entry.faculty_id) ? entry.faculty_id : null
+    const facultyId = labAssignment?.primary_faculty_id || (facultyIds.has(entry.faculty_id) ? entry.faculty_id : null)
     const section = editOptions.sections.find((item) => item.id === entry.section_id)
     const expectedRoomType = subject?.subject_type === 'lab' ? 'lab' : 'classroom'
     const validRooms = editOptions.classrooms.filter((room) => room.room_type === expectedRoomType && room.capacity >= (section?.student_count ?? 0))
     const preferredRoomId = subject?.classroom_id || section?.fixed_classroom_id || entry.classroom_id
     const classroomId = validRooms.find((room) => room.id === preferredRoomId)?.id ?? null
-    const facultyName = editOptions.faculty.find((item) => item.id === facultyId)?.full_name ?? null
+    const facultyName = labAssignment?.primary_faculty_name || (editOptions.faculty.find((item) => item.id === facultyId)?.full_name ?? null)
     const room = editOptions.classrooms.find((item) => item.id === classroomId)
     changeDraftEntry(entry._editKey, {
       subject_id: subject?.id ?? null,
@@ -174,6 +214,7 @@ function SavedTimetablesPage() {
       subject_type: subject?.subject_type ?? null,
       faculty_id: facultyId,
       faculty_name: facultyName,
+      assistant_faculty: labAssignment?.assistant_faculty ?? [],
       classroom_id: room ? room.id : null,
       room_code: room?.room_code ?? null,
       room_name: room?.room_name ?? null,
@@ -190,7 +231,11 @@ function SavedTimetablesPage() {
       const entries = savedTimetableEditPayload(draftEntries)
       const updatedRun = await updateSavedTimetable(selectedRun.id, branchId, { entries })
       if (requestId !== requestVersionRef.current || String(branchId) !== String(selectedBranchId)) return
+      let nextDisplayDetails = { subjects: new Map(), faculty: new Map() }
+      try { nextDisplayDetails = await getTimetableDisplayDetails(updatedRun.entries, branchId) } catch { /* the saved schedule still opens without contact details */ }
+      if (requestId !== requestVersionRef.current || String(branchId) !== String(selectedBranchId)) return
       setSelectedRun(updatedRun)
+      setDisplayDetails(nextDisplayDetails)
       setDraftEntries([])
       setIsEditing(false)
       await refreshSavedRuns()
@@ -210,44 +255,17 @@ function SavedTimetablesPage() {
 
   async function downloadPdf() {
     if (!selectedRun || isDownloadingPdf || String(selectedRunBranchId) !== String(selectedBranchId)) return
-    const run = selectedRun
-    const branchId = selectedBranchId
     setIsDownloadingPdf(true)
     setEditMessage(null)
-    setPdfDiagnostics(null)
     try {
-      const snapshotContext = savedRunPdfScheduleContext(run, {
-        branchId: run.branch_id || run.sections?.[0]?.branch_id || branchId,
-        branchName: run.sections?.[0]?.branch_name || selectedBranch?.name || '',
-      })
-      await downloadSavedTimetablePdf(run, {
-        columns: periods,
-        blocksPerDay: configuredBlocksPerDay(run.teaching_slots),
-        diagnosticContext: snapshotContext,
-        onDiagnostics: async (report) => {
-          setPdfDiagnostics(report)
-          await new Promise((resolve) => window.requestAnimationFrame(resolve))
-        },
-        isCurrent: () => String(activeBranchIdRef.current) === String(branchId)
-          && String(selectedRunBranchIdRef.current) === String(branchId),
-      })
+      const sectionName = selectedRun.sections[0]?.section_name || 'timetable'
+      await downloadOfficialTimetablePdf(document.querySelectorAll('.official-timetable'), `${sectionName}-${selectedRun.academic_year_name}`)
       setEditMessage({ type: 'success', text: 'PDF download started.' })
     } catch (downloadError) {
       setEditMessage({ type: 'error', text: downloadError.message || 'The timetable PDF could not be created.' })
     } finally {
       setIsDownloadingPdf(false)
     }
-  }
-
-  function downloadPdfDiagnostics() {
-    if (!pdfDiagnostics) return
-    const blob = new Blob([JSON.stringify(pdfDiagnostics, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `timetable-pdf-diagnostics-${pdfDiagnostics.saved_timetable_run_id || 'run'}.json`
-    anchor.click()
-    URL.revokeObjectURL(url)
   }
 
   return <main className="timetable-page saved-timetables-page">
@@ -271,20 +289,10 @@ function SavedTimetablesPage() {
         </div>
       </div>
       {editMessage && <p className={`timetable-save-message ${editMessage.type}`} role={editMessage.type === 'error' ? 'alert' : 'status'}>{editMessage.text}</p>}
-      {pdfDiagnostics && <aside aria-labelledby="pdf-diagnostics-title" style={{ margin: '0.8rem 0', padding: '0.8rem', border: '1px solid #f59e0b', borderRadius: '8px', background: '#fffbeb' }}>
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '0.6rem' }}>
-          <h3 id="pdf-diagnostics-title" style={{ margin: 0 }}>Temporary PDF diagnostics</h3>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button className="secondary-button" type="button" onClick={downloadPdfDiagnostics}>Download diagnostic JSON</button>
-            <button className="text-button" type="button" onClick={() => setPdfDiagnostics(null)}>Dismiss</button>
-          </div>
-        </div>
-        <pre style={{ maxHeight: '420px', margin: '0.7rem 0 0', overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '0.75rem' }}>{JSON.stringify(pdfDiagnostics, null, 2)}</pre>
-      </aside>}
-      <div className="timetable-preview-sections">
-        {selectedRun.sections.map((section) => <div className="table-wrap" key={section.section_id}>
+      <div ref={editGridRef} className="timetable-preview-sections">
+        {selectedRun.sections.map((section) => isEditing ? <div className="table-wrap" key={section.section_id}>
           <h3 className="timetable-preview-section-title">{section.section_name} · {section.branch_name} · Year {section.year_of_study} · Semester {section.semester_number}</h3>
-          <table className="timetable-preview-grid"><thead><tr><th>Day</th>{periods.map((slot) => <th key={slot.slot_order ?? slot.period_number} className={slot.is_break ? 'timetable-break-header' : ''}>{slot.is_break ? 'Break' : `Class ${slot.period_number}`}<small>{slot.start_time}–{slot.end_time}</small></th>)}</tr></thead>
+          <table className="timetable-preview-grid"><thead><tr><th>Day</th>{periodHeaders.map((slot) => <th key={slot.slot_order ?? slot.period_number} className={slot.is_break ? 'timetable-break-header' : ''}><span>{slot.display_label}</span><small>{formatTimetableSlotTiming(slot)}</small></th>)}</tr></thead>
             <tbody>{DAYS.map((day, dayIndex) => <TimetableDayRow
               key={day}
               day={day}
@@ -306,9 +314,9 @@ function SavedTimetablesPage() {
                 }}
                 onPlacementChange={(day, period) => changeDraftEntry(entry._editKey, { day_of_week: day, period_number: period })}
               /> : null}
-            />)}</tbody>
+        />)}</tbody>
           </table>
-        </div>)}
+        </div> : <OfficialTimetable key={section.section_id} section={section} entries={selectedRun.entries.filter((entry) => entry.section_id === section.section_id)} periods={periods} academicYear={selectedRun.academic_year_name} crcName={crcNames[section.section_id]} subjectDetails={displayDetails.subjects} facultyDetails={displayDetails.faculty} />)}
       </div>
     </section>}
 

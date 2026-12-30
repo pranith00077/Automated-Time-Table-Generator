@@ -274,6 +274,12 @@
   font-size: 0.78rem;
 }
 
+.faculty-phone {
+  margin-top: 0.12rem;
+  color: #64748b;
+  font-size: 0.76rem;
+}
+
 .workload-label {
   margin-bottom: 0.35rem;
   color: #334155;
@@ -299,41 +305,59 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.35rem;
+  justify-content: flex-end;
+  gap: 0.3rem;
+  width: max-content;
+  max-width: 100%;
+  margin-inline: auto;
+  padding: .3rem;
+  border: 1px solid #e8edf4;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fbfdff, #f6f8fb);
 }
 
 .faculty-action-button {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  flex: 0 0 34px;
+  display: inline-grid;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
   place-items: center;
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: 7px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
   color: #526176;
-  background: transparent;
+  background: #fff;
   cursor: pointer;
-  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
 }
 
 .faculty-action-button svg {
   display: block;
-  width: 18px;
-  height: 18px;
+  width: 19px;
+  height: 19px;
+  stroke-width: 1.9;
 }
 
 .faculty-action-button:hover {
-  border-color: #e2e8f0;
-  color: #0f172a;
-  background: #f8fafc;
+  transform: translateY(-1px);
+  border-color: #cbd5e1;
+  box-shadow: 0 4px 10px rgb(15 23 42 / 9%);
+}
+
+.faculty-action-button:active {
+  transform: translateY(0) scale(.96);
 }
 
 .faculty-action-button:focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 3px solid rgb(37 99 235 / 24%);
   outline-offset: 2px;
 }
 
+.faculty-action-subjects { color: #7c3aed; }
+.faculty-action-subjects:hover { border-color: #ddd6fe; color: #6d28d9; background: #f5f3ff; }
+.faculty-action-availability { color: #0f766e; }
+.faculty-action-availability:hover { border-color: #99f6e4; color: #0f766e; background: #f0fdfa; }
 .faculty-action-edit { color: #2563eb; }
 .faculty-action-edit:hover { border-color: #bfdbfe; color: #1d4ed8; background: #eff6ff; }
 .faculty-action-eligibility { color: #b45309; }
@@ -344,6 +368,12 @@
 .faculty-action-button:disabled {
   cursor: wait;
   opacity: 0.55;
+  box-shadow: none;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .faculty-action-button { transition: none; }
 }
 
 .faculty-page .status-pill {
@@ -590,7 +620,8 @@
   background: #fff7ed;
 }
 
-.section-activity-grid td.section-activity-cell.seminar {
+.section-activity-grid td.section-activity-cell.seminar,
+.section-activity-grid td.section-activity-cell.custom {
   color: #6b21a8;
   background: #faf5ff;
 }
@@ -859,4 +890,274 @@
   .faculty-login-page .faculty-form .form-actions { flex-wrap: wrap; }
   .faculty-login-page .faculty-form .primary-button,
   .faculty-login-page .faculty-form .secondary-button { min-height: 44px; }
+}
+.lab-faculty-assignment {
+  position: relative;
+  overflow: hidden;
+  border-color: #dbe5f0;
+  box-shadow: 0 12px 34px rgb(15 23 42 / 5%);
+}
+
+.lab-faculty-assignment::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(90deg, #2563eb, #38bdf8 55%, #a5b4fc);
+  content: '';
+}
+
+.lab-faculty-assignment .section-heading {
+  margin-bottom: 1.4rem;
+}
+
+.lab-faculty-assignment .section-heading h2 {
+  margin-top: .22rem;
+  font-size: clamp(1.25rem, 2vw, 1.5rem);
+}
+
+.lab-faculty-assignment .section-heading p:not(.eyebrow) {
+  max-width: 66ch;
+  margin-top: .45rem;
+  line-height: 1.6;
+}
+
+.lab-faculty-assignment .lab-faculty-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem 1.15rem;
+  margin: 0;
+}
+
+.lab-faculty-assignment .lab-faculty-form > label {
+  display: grid;
+  min-width: 0;
+  gap: .48rem;
+  color: #334155;
+  font-size: .84rem;
+  font-weight: 680;
+}
+
+.lab-faculty-assignment .lab-faculty-form > label:first-child,
+.lab-faculty-current,
+.lab-assistant-choices,
+.lab-faculty-assignment .faculty-panel-actions {
+  grid-column: 1 / -1;
+}
+
+.lab-faculty-assignment .lab-faculty-form select {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: .68rem .8rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  color: #0f172a;
+  background-color: #fff;
+  font: inherit;
+  font-size: .91rem;
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+}
+
+.lab-faculty-assignment .lab-faculty-form select:hover:not(:disabled) {
+  border-color: #94a3b8;
+}
+
+.lab-faculty-assignment .lab-faculty-form select:focus-visible {
+  border-color: #2563eb;
+  outline: 0;
+  box-shadow: 0 0 0 4px rgb(37 99 235 / 13%);
+}
+
+.lab-faculty-assignment .lab-faculty-form select:disabled {
+  color: #64748b;
+  background: #f8fafc;
+  cursor: not-allowed;
+}
+
+.lab-faculty-current {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .65rem 1rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid #dbe5f0;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #f8fafc, #f4f8ff);
+}
+
+.lab-faculty-current strong {
+  grid-column: 1 / -1;
+  color: #1e3a8a;
+  font-size: .78rem;
+  font-weight: 750;
+  letter-spacing: .055em;
+  text-transform: uppercase;
+}
+
+.lab-faculty-current span {
+  min-width: 0;
+  color: #475569;
+  font-size: .87rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.lab-assistant-choices {
+  min-width: 0;
+  margin: .1rem 0 0;
+  padding: .75rem .9rem .95rem;
+  border: 1px solid #dbe3ed;
+  border-radius: 12px;
+  background: #fbfdff;
+}
+
+.lab-assistant-choices legend {
+  padding: 0 .4rem;
+  color: #1e293b;
+  font-size: .87rem;
+  font-weight: 720;
+}
+
+.lab-assistant-choices legend span {
+  color: #64748b;
+  font-size: .84em;
+  font-weight: 500;
+}
+
+.lab-assistant-choices > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr));
+  gap: .55rem;
+}
+
+.lab-assistant-choices label {
+  display: flex;
+  min-width: 0;
+  min-height: 44px;
+  align-items: center;
+  gap: .65rem;
+  padding: .55rem .7rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  color: #334155;
+  background: #fff;
+  font-size: .86rem;
+  font-weight: 560;
+  line-height: 1.35;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.lab-assistant-choices label:hover:has(input:not(:disabled)) {
+  border-color: #bfdbfe;
+  background: #f8fbff;
+}
+
+.lab-assistant-choices label:has(input:checked) {
+  border-color: #93c5fd;
+  color: #1e3a8a;
+  background: #eff6ff;
+}
+
+.lab-assistant-choices label:has(input:focus-visible) {
+  outline: 3px solid rgb(37 99 235 / 18%);
+  outline-offset: 1px;
+}
+
+.lab-assistant-choices label:has(input:disabled) {
+  color: #94a3b8;
+  background: #f8fafc;
+  cursor: not-allowed;
+}
+
+.lab-assistant-choices input[type='checkbox'] {
+  flex: 0 0 auto;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: #2563eb;
+}
+
+.lab-assistant-choices label span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lab-assistant-choices p {
+  grid-column: 1 / -1;
+  margin: .3rem 0 0;
+  padding: .65rem .75rem;
+  border-radius: 8px;
+  background: #f1f5f9;
+  font-size: .84rem;
+}
+
+.lab-faculty-assignment .faculty-panel-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: .15rem;
+  padding-top: .9rem;
+  border-top: 1px solid #edf1f6;
+}
+
+.lab-faculty-assignment .faculty-panel-actions .primary-button {
+  min-height: 44px;
+  padding-inline: 1.1rem;
+  border-radius: 9px;
+  box-shadow: 0 4px 10px rgb(37 99 235 / 13%);
+}
+
+.lab-faculty-assignment .setup-message {
+  margin-bottom: 1rem;
+}
+
+@media (max-width: 640px) {
+  .lab-faculty-assignment .lab-faculty-form {
+    grid-template-columns: minmax(0, 1fr);
+    gap: .85rem;
+  }
+
+  .lab-faculty-assignment .lab-faculty-form > label:first-child,
+  .lab-faculty-current,
+  .lab-assistant-choices,
+  .lab-faculty-assignment .faculty-panel-actions {
+    grid-column: auto;
+  }
+
+  .lab-faculty-current {
+    grid-template-columns: minmax(0, 1fr);
+    gap: .45rem;
+  }
+
+  .lab-faculty-assignment .faculty-panel-actions .primary-button {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lab-faculty-assignment .lab-faculty-form select,
+  .lab-assistant-choices label {
+    transition: none;
+  }
+}
+.crc-assignment-fields {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 10px;
+}
+
+.crc-assignment-fields legend {
+  padding: 0 6px;
+  font-weight: 700;
+}
+
+.crc-assignment-fields > p {
+  grid-column: 1 / -1;
+  margin: 0;
 }

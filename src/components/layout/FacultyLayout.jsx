@@ -20,6 +20,10 @@ export default function FacultyLayout() {
       <div className="sidebar-caption">FACULTY PORTAL</div>
       <nav className="sidebar-navigation">
         <section className="sidebar-nav-group"><div className="sidebar-group-title">MY WORKSPACE</div>
+          <NavLink to="/my-timetable" aria-label="My timetable" title="My timetable" onClick={() => setMobileOpen(false)} className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}>
+            <span className="sidebar-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M7.5 3.5v3M16.5 3.5v3M3.5 9h17M7.5 12.5h3M13.5 12.5h3M7.5 16h3"/></svg></span>
+            <span className="sidebar-link-label">My timetable</span>
+          </NavLink>
           <NavLink to="/faculty-review" aria-label="My timetable reviews" title="My timetable reviews" onClick={() => setMobileOpen(false)} className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}>
             <span className="sidebar-link-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4.5h6M9 10h6M9 14h3M15.5 16l1.5 1.5 3-3" /></svg></span>
             <span className="sidebar-link-label">My timetable reviews</span>

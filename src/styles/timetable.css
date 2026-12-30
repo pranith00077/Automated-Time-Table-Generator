@@ -84,6 +84,7 @@
 .timetable-preview-grid { width: 100%; min-width: 760px; border-collapse: collapse; table-layout: fixed; }
 .timetable-preview-grid th, .timetable-preview-grid td { box-sizing: border-box; min-width: 0; padding: 0.5rem; border: 1px solid #e2e8f0; text-align: left; vertical-align: top; white-space: normal; overflow-wrap: anywhere; word-break: normal; }
 .timetable-preview-grid thead th { color: #334155; background: #f8fafc; font-size: 0.78rem; }
+.timetable-preview-grid thead th > span { display: block; white-space: nowrap; }
 .timetable-preview-grid thead small { display: block; margin-top: 0.2rem; color: #64748b; font-size: 0.68rem; font-weight: 400; }
 .timetable-preview-grid thead th.timetable-break-header { background: #f1f5f9; }
 .timetable-preview-grid tbody th { width: 90px; color: #334155; background: #f8fafc; font-size: 0.76rem; }
@@ -105,7 +106,82 @@
 .timetable-preview-grid td.activity-no_class em { color: #c2410c; }
 .timetable-preview-grid td.activity-seminar { color: #6b21a8; background: #faf5ff; }
 .timetable-preview-grid td.activity-seminar em { color: #7e22ce; }
+.timetable-preview-grid td.activity-custom { color: #6b21a8; background: #faf5ff; }
+.timetable-preview-grid td.activity-custom em { color: #7e22ce; }
 .timetable-preview-note { margin: 0.8rem 0 0; color: #64748b; font-size: 0.8rem; }
+.timetable-preview-note:has(button) { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.timetable-preview-note button { flex: 0 0 auto; }
+.official-timetable { box-sizing: border-box; width: 100%; padding: 7mm 5mm 5mm; color: #111; background: #fff; font-family: Arial, Helvetica, sans-serif; }
+.official-masthead { display: grid; grid-template-columns: 26mm 1fr; align-items: center; min-height: 23mm; padding-bottom: 2mm; border-bottom: 0.45mm solid #172b4d; }
+.official-masthead img { width: 22mm; height: 22mm; object-fit: contain; }
+.official-institution { padding-left: 2mm; text-align: center; }
+.official-institution h1 { margin: 0 0 1mm; color: #17233b; font-family: Georgia, 'Times New Roman', serif; font-size: clamp(13px, 1.5vw, 20px); font-weight: 700; line-height: 1.05; }
+.official-institution h2 { margin: 0.4mm 0; color: #111; font-family: Georgia, 'Times New Roman', serif; font-size: clamp(10px, 1.15vw, 15px); font-weight: 700; line-height: 1.1; }
+.official-title-row { display: grid; grid-template-columns: 1.1fr 1fr 1.1fr; align-items: center; gap: 3mm; margin: 2mm 0 2.5mm; }
+.official-meta { display: grid; align-content: center; gap: 0.5mm; min-height: 15mm; padding: 1.5mm 2mm; border-radius: 2mm; background: #e2f1f8; font-size: clamp(9px, 0.9vw, 12px); line-height: 1.15; }
+.official-meta strong { font-size: 1.08em; }
+.official-meta-right { text-align: left; }
+.official-title { display: grid; justify-items: center; gap: 1mm; font-family: Georgia, 'Times New Roman', serif; font-size: 12px; font-weight: 700; text-align: center; }
+.official-title strong { min-width: 44mm; padding: 1.6mm 5mm; border-radius: 8mm; color: #fff; background: #0c3157; font-size: 20px; }
+.official-title span { white-space: nowrap; }
+.official-schedule, .official-subjects { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.official-schedule { border: 0.45mm solid #173b63; border-radius: 2mm; }
+.official-schedule th, .official-schedule td, .official-subjects th, .official-subjects td { border: 0.28mm solid #111; text-align: center; vertical-align: middle; }
+.official-schedule thead th, .official-subjects thead th { padding: 1.1mm 0.5mm; color: #fff; background: #07538b; font-size: clamp(9px, 1vw, 13px); font-weight: 700; line-height: 1.05; }
+.official-schedule thead th:first-child { width: 12%; }
+.official-schedule thead th.official-break-heading { width: 4.5%; }
+.official-schedule thead th { overflow-wrap: anywhere; }
+.official-schedule thead th .official-period-label { display: block; white-space: nowrap; }
+.official-schedule thead th small { display: block; margin-top: 0.7mm; color: inherit; font-size: 0.78em; font-weight: 600; line-height: 1.15; white-space: normal; overflow-wrap: anywhere; }
+.official-schedule tbody th { width: 12%; padding: 1mm; background: #fff; font-size: clamp(9px, 1vw, 13px); }
+.official-schedule tbody td { padding: 0.8mm 0.5mm; background: #fff; font-size: clamp(8px, 0.9vw, 12px); line-height: 1.05; }
+.official-schedule tbody td.scheduled { color: #111; background: #fff; }
+.official-schedule tbody td.scheduled strong { font-size: 1em; }
+.official-schedule tbody td small { margin: 0; color: #111; font-size: 0.78em; }
+.official-schedule tbody td .timetable-slot-time, .official-schedule tbody td .timetable-entry-continuation { display: none; }
+.official-schedule tbody td .official-room { display: block; margin-top: 0.4mm; overflow-wrap: anywhere; font-size: 0.76em; font-weight: 500; }
+.official-schedule tbody td.timetable-break-column, .official-schedule thead th.official-break-heading { color: #111; background: #b8d7eb; }
+.official-schedule tbody td.timetable-break-column strong { margin: 0 auto; font-size: 1.25em; letter-spacing: 0.18em; writing-mode: vertical-rl; }
+.official-schedule tbody td.timetable-break-column small { display: none; }
+.official-schedule tbody td em { color: #111; font-size: 0.76em; }
+.official-subjects { margin-top: 3mm; }
+.official-subjects th { padding: 1mm; }
+.official-subjects td { padding: 0.7mm 1mm; font-family: Georgia, 'Times New Roman', serif; font-size: clamp(8px, 0.85vw, 11px); line-height: 1.05; }
+.official-subjects th:first-child { width: 4%; }
+.official-subjects th:nth-child(2) { width: 11%; }
+.official-subjects th:nth-child(3) { width: 23%; }
+.official-subjects th:nth-child(4) { width: 8%; }
+.official-subjects th:nth-child(5) { width: 16%; }
+.official-subjects th:nth-child(6) { width: 22%; }
+.official-subjects th:nth-child(7) { width: 16%; }
+.official-subjects td { overflow-wrap: anywhere; }
+.official-contact-stack { display: grid; gap: 0.4mm; }
+.official-contact-stack span { display: block; overflow-wrap: anywhere; }
+.official-lab-faculty, .faculty-lab-roles { display: grid; gap: 0.4mm; margin-top: 0.6mm; overflow-wrap: anywhere; font-size: 0.72em; font-weight: 500; line-height: 1.1; text-align: left; }
+.official-lab-faculty span, .faculty-lab-roles span { display: block; }
+.official-subjects .official-contact-stack { text-align: left; }
+.official-signatures { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 5mm; }
+.official-signatures div { display: grid; grid-template-rows: 11mm auto; justify-items: center; align-items: end; border-right: 0.3mm solid #777; font-family: Georgia, 'Times New Roman', serif; font-size: 12px; }
+.official-signatures div:last-child { border-right: 0; }
+.official-signatures span { width: 70%; border-bottom: 0.25mm solid transparent; }
+@media (max-width: 900px) { .official-timetable { min-width: 760px; } }
+@media print {
+  @page { size: A4 landscape; margin: 0; }
+  body * { visibility: hidden !important; }
+  .timetable-page { position: absolute !important; inset: 0 auto auto 0 !important; width: 297mm !important; max-width: none !important; margin: 0 !important; padding: 0 !important; }
+  .official-timetable, .official-timetable * { visibility: visible !important; }
+  .official-timetable { position: relative; width: 297mm; height: 210mm; padding: 7mm 5mm 5mm; page-break-after: always; overflow: hidden; }
+  .official-masthead { min-height: 23mm; }
+  .official-institution h1 { font-size: 18px; }
+  .official-institution h2 { font-size: 13px; }
+  .official-meta { font-size: 11px; }
+  .official-schedule thead th, .official-schedule tbody th { font-size: 11px; }
+  .official-schedule tbody td, .official-subjects td { font-size: 9px; }
+  .official-subjects thead th { font-size: 10px; }
+  .timetable-preview-note, .timetable-heading, .timetable-card > :not(.timetable-preview-sections), .timetable-preview-section-title { display: none !important; }
+  .timetable-preview-sections { display: block !important; margin: 0 !important; }
+  .saved-timetable-edit-actions, .timetable-page .page-heading { display: none !important; }
+}
 .timetable-quality-panel { display: grid; grid-template-columns: minmax(150px, 0.45fr) minmax(0, 1fr); gap: 0.9rem; margin-top: 1rem; padding: 0.9rem 1rem; border: 1px solid #dbeafe; border-radius: 9px; background: #f8fbff; }
 .timetable-quality-score { display: grid; align-content: start; gap: 0.3rem; color: #475569; font-size: 0.8rem; }
 .timetable-quality-score strong { color: #1e3a8a; font-size: 1.6rem; }

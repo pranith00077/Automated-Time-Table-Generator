@@ -1,7 +1,9 @@
+import { getTimetableSubjectLabel } from '../utils/timetableSubjectLabel.js'
+
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
 function subjectTitle(subject) {
-  return `${subject.subject_code ? `${subject.subject_code} — ` : ''}${subject.subject_name}`
+  return getTimetableSubjectLabel(subject)
 }
 
 function canFitDuration(slots, day, start, duration) {
@@ -10,7 +12,9 @@ function canFitDuration(slots, day, start, duration) {
 }
 
 export function TimetableEntryEditor({ entry, editOptions, onSubjectChange, onFacultyChange, onClassroomChange, onPlacementChange }) {
-  const subjects = editOptions.subjects.filter((subject) => subject.section_id === entry.section_id)
+  const labAssignmentFor = (subject) => editOptions.lab_faculty_assignments?.find((assignment) => assignment.section_id === entry.section_id && assignment.subject_id === subject.id)
+  const subjects = editOptions.subjects.filter((subject) => subject.section_id === entry.section_id
+    && (subject.subject_type !== 'lab' || Boolean(labAssignmentFor(subject))))
   const facultyIds = new Set(editOptions.faculty_subjects
     .filter((mapping) => mapping.subject_id === entry.subject_id)
     .map((mapping) => mapping.faculty_id))
@@ -27,6 +31,7 @@ export function TimetableEntryEditor({ entry, editOptions, onSubjectChange, onFa
     .filter((period) => canFitDuration(editOptions.teaching_slots, entry.day_of_week, period, entry.period_count)))].sort((a, b) => a - b)
 
   return <div className="timetable-entry-editor" onClick={(event) => event.stopPropagation()}>
+    {entry.subject_type === 'lab' && <div className="lab-faculty-current"><strong>Laboratory faculty</strong><span>Primary: {entry.faculty_name || '—'}</span><span>Assistants: {(entry.assistant_faculty || []).map((item) => item.faculty_name).filter(Boolean).join(', ') || '—'}</span></div>}
     <label>Subject
       <select value={entry.subject_id ?? ''} onChange={(event) => onSubjectChange(subjects.find((subject) => subject.id === event.target.value) ?? null)}>
         <option value="">Choose subject</option>
@@ -34,7 +39,7 @@ export function TimetableEntryEditor({ entry, editOptions, onSubjectChange, onFa
       </select>
     </label>
     <label>Faculty
-      <select value={entry.faculty_id ?? ''} onChange={(event) => onFacultyChange(event.target.value || null)}>
+      <select value={entry.faculty_id ?? ''} onChange={(event) => onFacultyChange(event.target.value || null)} disabled={entry.subject_type === 'lab'}>
         <option value="">Choose faculty</option>
         {faculty.map((item) => <option key={item.id} value={item.id}>{item.full_name}</option>)}
       </select>

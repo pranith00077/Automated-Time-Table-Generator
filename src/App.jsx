@@ -15,6 +15,7 @@ const TimetablePage = lazy(() => import('./pages/timetable/TimetablePage.jsx'))
 const SavedTimetablesPage = lazy(() => import('./pages/timetable/SavedTimetablesPage.jsx'))
 const FacultyTimetablePage = lazy(() => import('./pages/timetable/FacultyTimetablePage.jsx'))
 const FacultyFeedbackPage = lazy(() => import('./pages/timetable/FacultyFeedbackPage.jsx'))
+const MyFacultyTimetablePage = lazy(() => import('./pages/timetable/MyFacultyTimetablePage.jsx'))
 const AdminFeedbackPage = lazy(() => import('./pages/timetable/AdminFeedbackPage.jsx'))
 const lazyPageFallback = <main className="brand-loading" role="status">Loading JNTUA ATP…</main>
 
@@ -43,6 +44,7 @@ function App() {
       </Route>
       <Route element={<ProtectedRoute role="faculty" />}>
         <Route element={<FacultyLayout />}>
+          <Route path="/my-timetable" element={<Suspense fallback={lazyPageFallback}><MyFacultyTimetablePage /></Suspense>} />
           <Route path="/faculty-review" element={<Suspense fallback={lazyPageFallback}><FacultyFeedbackPage /></Suspense>} />
         </Route>
       </Route>

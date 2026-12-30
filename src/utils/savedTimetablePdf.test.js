@@ -16,15 +16,16 @@ function savedRun() {
     ],
     break_slots: [{ day_of_week: 1, period_number: 9, start_time: '11:00', end_time: '11:15' }],
     entries: [
-      { section_id: sectionId, day_of_week: 1, period_number: 1, period_count: 2, subject_name: 'Database Systems Lab', subject_code: 'CS301', faculty_name: 'Ravi Kumar', room_name: 'Computing Lab 1', activity_type: 'normal' },
+      { section_id: sectionId, day_of_week: 1, period_number: 1, period_count: 2, subject_name: 'Database Systems Lab', subject_code: 'CS301', subject_type: 'lab', faculty_name: 'Ravi Kumar', assistant_faculty: [{ faculty_name: 'Assistant Kumar' }], room_name: 'Computing Lab 1', activity_type: 'normal' },
       { section_id: sectionId, day_of_week: 1, period_number: 3, period_count: 1, subject_name: 'Library', activity_type: 'library' },
       { section_id: sectionId, day_of_week: 2, period_number: 3, period_count: 1, subject_name: 'Seminar', activity_type: 'seminar' },
       { section_id: sectionId, day_of_week: 3, period_number: 3, period_count: 1, subject_name: 'No Class', activity_type: 'no_class' },
+      { section_id: sectionId, day_of_week: 4, period_number: 2, period_count: 1, subject_name: 'Project Review', custom_activity_id: 'custom-1', custom_activity_name: 'Project Review', activity_type: 'seminar' },
     ],
   }
 }
 
-test('prepares saved section metadata, timings, normal entry details and fixed activities', () => {
+test('saved timetable PDF cells keep room details but omit primary and assistant faculty names', async () => {
   const result = prepareSavedTimetablePdf(savedRun(), { collegeName: 'Example College' })
   assert.equal(result.collegeName, 'Example College')
   assert.equal(result.academicYear, '2026–2027')
@@ -34,10 +35,10 @@ test('prepares saved section metadata, timings, normal entry details and fixed a
   assert.equal(section.yearOfStudy, 3)
   assert.equal(section.semester, 5)
   assert.deepEqual(section.columns.map((column) => column.label), ['Class 1', 'Class 2', 'BREAK', 'Class 3'])
-  assert.equal(section.columns[0].timing, '09:00-10:00')
+  assert.equal(section.columns[0].timing, '9:00-10:00 AM')
   assert.deepEqual(section.rows[0].cells[0], {
     title: 'Database Systems Lab',
-    faculty: 'Faculty: Ravi Kumar',
+    faculty: '',
     classroom: 'Room: Computing Lab 1',
     periodRange: 'Class 1-Class 2',
     activityType: 'normal',
@@ -48,6 +49,42 @@ test('prepares saved section metadata, timings, normal entry details and fixed a
   assert.equal(section.rows[0].cells[3].title, 'Library')
   assert.equal(section.rows[1].cells[3].title, 'Seminar')
   assert.equal(section.rows[2].cells[3].title, 'No Class')
+  assert.equal(section.rows[3].cells[1].title, 'Project Review')
+  assert.equal(section.rows[3].cells[1].activityType, 'custom')
+  const { doc } = await createSavedTimetablePdfDocument(savedRun())
+  const operations = doc.internal.pages.flat().join('\n')
+  assert.match(operations, /\(Room: Computing Lab 1\) Tj/)
+  assert.doesNotMatch(operations, /Ravi Kumar|Assistant Kumar/)
+})
+
+test('saved timetable PDF merges consecutive custom activity slots into one cell', () => {
+  const run = savedRun()
+  run.teaching_slots = [
+    { day_of_week: 1, period_number: 1, start_time: '09:30', end_time: '10:30' },
+    { day_of_week: 1, period_number: 2, start_time: '10:30', end_time: '11:30' },
+    { day_of_week: 1, period_number: 3, start_time: '11:30', end_time: '12:30' },
+  ]
+  run.break_slots = []
+  run.entries = [1, 2, 3].map((period) => ({
+    section_id: sectionId,
+    day_of_week: 1,
+    period_number: period,
+    period_count: 1,
+    subject_name: 'Workshop',
+    activity_type: 'seminar',
+    custom_activity_id: 'custom-workshop',
+    custom_activity_name: 'Workshop',
+  }))
+
+  const prepared = prepareSavedTimetablePdf(run)
+  const cells = prepared.sections[0].rows[0].cells
+
+  assert.equal(cells[0].title, 'Workshop')
+  assert.equal(cells[0].spanColumns, 3)
+  assert.equal(cells[0].activityType, 'custom')
+  assert.match(cells[0].timing, /9:30/)
+  assert.match(cells[0].timing, /12:30/)
+  assert.deepEqual(cells.slice(1).map((cell) => cell.continuation), [true, true])
 })
 
 test('keeps every configured day and the final period, spanning multi-period entries like the preview', async () => {
@@ -81,6 +118,8 @@ test('keeps every configured day and the final period, spanning multi-period ent
   assert.equal(doc.internal.pageSize.getWidth() > doc.internal.pageSize.getHeight(), true)
   const operations = doc.internal.pages.flat().join('\n')
   assert.match(operations, /\(Class 7\) Tj/)
+  assert.match(operations, /\(2:00-3:00 PM\) Tj/)
+  assert.doesNotMatch(operations, /\b1[3-9]:\d{2}\b/)
   assert.match(operations, /\(Final Period Subject\) Tj/)
   const renderedText = [...operations.matchAll(/\(([^)]*)\) Tj/g)].map((match) => match[1]).join(' ')
   assert.ok(renderedText.includes('Sunday Period Seven'))
@@ -88,6 +127,38 @@ test('keeps every configured day and the final period, spanning multi-period ent
   const p7Page = pageLayouts.find((page) => page.columnLabels.includes('Class 7'))
   assert.ok(p7Page, 'P7 must be assigned to a rendered PDF page')
   assert.ok(p7Page.tableRight <= p7Page.pageWidth - 10 + 0.01, 'P7 page must stay within the right printable margin')
+})
+
+test('CSE and Mechanical saved PDFs display sequential labels and 12-hour timing through class 6 or 7', async () => {
+  const fixtures = [{ branch: 'CSE', classCount: 6 }, { branch: 'Mechanical', classCount: 7 }]
+  const ranges = [
+    ['09:00', '10:00'], ['10:00', '11:00'], ['11:15', '12:15'],
+    ['12:15', '13:15'], ['13:15', '14:30'], ['14:30', '15:45'], ['15:45', '17:00'],
+  ]
+  for (const fixture of fixtures) {
+    const run = savedRun()
+    run.sections[0].branch_name = fixture.branch
+    run.teaching_slots = ranges.slice(0, fixture.classCount).map(([start_time, end_time], index) => ({
+      day_of_week: 1, period_number: index + 1, slot_order: index < 2 ? index + 1 : index + 2, start_time, end_time,
+    }))
+    run.break_slots = [{ day_of_week: 1, period_number: null, slot_order: 3, start_time: '11:00', end_time: '11:15' }]
+    run.entries = [{ section_id: sectionId, day_of_week: 1, period_number: 1, period_count: 1, subject_name: 'Subject', activity_type: 'normal' }]
+
+    const prepared = prepareSavedTimetablePdf(run)
+    assert.deepEqual(prepared.sections[0].columns.map((column) => column.label), [
+      'Class 1', 'Class 2', 'BREAK', ...Array.from({ length: fixture.classCount - 2 }, (_, index) => `Class ${index + 3}`),
+    ])
+    assert.equal(prepared.sections[0].columns[0].timing, '9:00-10:00 AM')
+    assert.equal(prepared.sections[0].columns[3].timing, '11:15 AM-12:15 PM')
+    assert.equal(prepared.sections[0].columns[4].timing, '12:15-1:15 PM')
+
+    const { doc } = await createSavedTimetablePdfDocument(run)
+    const operations = doc.internal.pages.flat().join('\n')
+    assert.match(operations, /\(Class 1\) Tj/)
+    assert.match(operations, /\(11:15 AM-12:15 PM\) Tj/)
+    assert.match(operations, fixture.classCount === 7 ? /\(Class 7\) Tj/ : /\(Class 6\) Tj/)
+    assert.doesNotMatch(operations, /\b1[3-9]:\d{2}\b/)
+  }
 })
 
 test('uses each saved branch snapshot and its exact times and breaks for PDF exports', async () => {
@@ -123,10 +194,10 @@ test('uses each saved branch snapshot and its exact times and breaks for PDF exp
     const operations = doc.internal.pages.flat().join('\n')
     const text = [...operations.matchAll(/\(([^)]*)\) Tj/g)].map((match) => match[1]).join(' ')
     assert.ok(prepared.sections[0].columns.some((column) => column.label === `Class ${periods}`))
-    assert.deepEqual(prepared.sections[0].columns.map((column) => column.label), previewColumns.map((column) => column.is_break ? 'BREAK' : `P${column.period_number}`))
+    assert.deepEqual(prepared.sections[0].columns.map((column) => column.label), previewColumns.map((column) => column.is_break ? 'BREAK' : `Class ${column.period_number}`))
     assert.ok(text.includes(`Class ${periods}`))
     assert.ok(text.includes(`${branchName} Final Period`))
-    assert.ok(text.includes(`${branchName} Faculty`))
+    assert.ok(!text.includes(`${branchName} Faculty`))
     assert.ok(text.includes(`${branchName} Room`))
     assert.ok(pageLayouts.some((page) => page.columnLabels.includes(`Class ${periods}`)))
     assert.equal(prepared.blocksPerDay, periods)
@@ -174,22 +245,22 @@ test('uses Academic Setup teaching-slot counts for 6, 7, and 8 blocks, preservin
     const labels = prepared.sections[0].columns.map((column) => column.label)
     assert.equal(previewTeachingCount, blocksPerDay)
     assert.equal(prepared.blocksPerDay, blocksPerDay)
-    assert.equal(labels.filter((label) => label.startsWith('P')).length, blocksPerDay)
+    assert.equal(labels.filter((label) => label.startsWith('Class ')).length, blocksPerDay)
     assert.equal(labels[0], 'Class 1')
-    assert.equal(labels.filter((label) => label.startsWith('P')).at(-1), `P${blocksPerDay}`)
+    assert.equal(labels.filter((label) => label.startsWith('Class ')).at(-1), `Class ${blocksPerDay}`)
     assert.equal(labels[2], 'BREAK')
     assert.equal(labels[4], 'BREAK')
     assert.equal(prepared.sections[0].rows[0].cells[1], null, `P2 should remain an empty cell for ${blocksPerDay} blocks`)
     assert.ok(pdfText.includes(`P${blocksPerDay}`))
     assert.ok(pdfText.includes(`P${blocksPerDay} Subject`))
-    assert.ok(pdfText.includes('Final Faculty'))
+    assert.ok(!pdfText.includes('Final Faculty'))
     assert.ok(pdfText.includes('Room: Final Room'))
     for (const day of ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']) {
       assert.ok(pdfText.includes(day), `${day} should appear on the one-page PDF`)
     }
-    const finalPeriodPage = pageLayouts.find((page) => page.columnLabels.includes(`P${blocksPerDay}`))
-    assert.ok(finalPeriodPage, `P${blocksPerDay} must have a rendered PDF page`)
-    assert.equal(finalPeriodPage.pageNumber, 1, `P${blocksPerDay} should remain on the single landscape page`)
+    const finalPeriodPage = pageLayouts.find((page) => page.columnLabels.includes(`Class ${blocksPerDay}`))
+    assert.ok(finalPeriodPage, `Class ${blocksPerDay} must have a rendered PDF page`)
+    assert.equal(finalPeriodPage.pageNumber, 1, `Class ${blocksPerDay} should remain on the single landscape page`)
     assert.equal(doc.getNumberOfPages(), 1, `${blocksPerDay} configured teaching periods should fit on one landscape A4 page`)
     assert.ok(pageLayouts.every((page) => page.tableRight <= page.pageWidth - 10 + 0.01))
   }
@@ -219,7 +290,7 @@ test('PDF keeps a break on weekdays and the shifted Saturday P3 entry in its day
   assert.equal(prepared.sections[0].rows[0].cells[2].title, 'BREAK')
   assert.equal(prepared.sections[0].rows[5].cells[2], null)
   assert.equal(prepared.sections[0].rows[5].cells[3].title, 'Saturday Period Three')
-  assert.equal(prepared.sections[0].rows[5].cells[3].timing, '11:30-12:30')
+  assert.equal(prepared.sections[0].rows[5].cells[3].timing, '11:30 AM-12:30 PM')
   const { doc, pageLayouts } = await createSavedTimetablePdfDocument(run)
   const operations = doc.internal.pages.flat().join('\n')
   assert.equal(doc.getNumberOfPages(), 1)
@@ -288,7 +359,7 @@ test('rejects missing or empty saved timetable content instead of preparing a bl
 
 test('rejects a saved timetable with unavailable section or period data', () => {
   assert.throws(() => prepareSavedTimetablePdf({ ...savedRun(), sections: [] }), /section details/i)
-  assert.throws(() => prepareSavedTimetablePdf({ ...savedRun(), teaching_slots: [], break_slots: [] }), /period details/i)
+  assert.throws(() => prepareSavedTimetablePdf({ ...savedRun(), teaching_slots: [], break_slots: [] }), /class details/i)
 })
 
 test('lays out long real-world names with word wrapping and paginates a wide timetable', async () => {
@@ -322,8 +393,9 @@ test('lays out long real-world names with word wrapping and paginates a wide tim
   assert.doesNotMatch(pdfTextOperations, /\(BREA\) Tj|\(K\) Tj/)
   assert.match(pdfTextOperations, /\(2026-2027  \|/)
   const renderedText = [...pdfTextOperations.matchAll(/\(([^)]*)\) Tj/g)].map((match) => match[1]).join(' ')
-  for (const word of [...longSubject.split(' '), ...longFaculty.split(' '), ...longRoom.split(' ')]) {
+  for (const word of [...longSubject.split(' '), ...longRoom.split(' ')]) {
     assert.ok(renderedText.includes(word), `expected wrapped word "${word}" to remain intact in the PDF`)
   }
+  assert.equal(renderedText.includes('Professor'), false)
   assert.equal(prepared.sections[0].rows.length, 6)
 })

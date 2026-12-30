@@ -1,6 +1,7 @@
 import { supabase } from './supabase.js'
 import { assertRecordInBranch, deleteBranchRecord, filterRowsByBranch, updateBranchRecord, valuesForSelectedBranch } from './branchScopedData.js'
 import { validateSubjectOverrideCapacity } from './classroomBranchLogic.js'
+import { generateSubjectAbbreviation } from '../utils/subjectAbbreviation.js'
 
 export async function getSubjectManagementData(selectedBranchId) {
   const subjectsQuery = supabase.from('subjects').select('*').order('subject_code')
@@ -90,6 +91,7 @@ export async function saveSubject(values, id = null, selectedBranchId, client = 
     semester_number: semesterNumber,
     subject_type: subjectType,
     activity_type: activityType,
+    abbreviation: String(values.abbreviation ?? '').trim().toUpperCase() || generateSubjectAbbreviation(values.subject_name, subjectType),
     classroom_id: classroomId,
     is_active: values.is_active === true,
   }, selectedBranchId)
